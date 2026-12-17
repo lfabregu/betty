@@ -4,23 +4,32 @@
   import { run, type Volume, type ScanResult } from '../lib/engine';
   import { session, setScan } from '../lib/session.svelte';
   import { t, type Key } from '../lib/i18n.svelte';
+  import { copy } from '../lib/copy.svelte';
 
   const scan = $derived(session.scan);
 
-  let volumes = $state<Volume[]>([]);
+
+  let mountedVols = $state<Volume[]>([]);
+  // Folders chosen by hand stay listed while Betty is open.
+  let manual = $state<Volume[]>([]);
+  const volumes = $derived([...mountedVols, ...manual.filter((m) => !mountedVols.some((v) => v.path === m.path))]);
   let searched = $state(false);
   let busy = $state(false);
 
-  /** Lists volumes. A single card is picked on its own, unless one is already chosen. */
+  /** Lists drives. Only a camera card or recorder is opened on its own:
+   *  when it is inserted, or at launch if it is the only one. Any other
+   *  drive waits for a click. */
   async function detect() {
-    const before = new Set(volumes.map((v) => v.path));
-    volumes = await run<Volume[]>('volumes.list');
+    if (busy) return;
+    const before = new Set(mountedVols.map((v) => v.path));
+    mountedVols = await run<Volume[]>('volumes.list');
     const firstRun = !searched;
     searched = true;
-    const cards = volumes.filter((v) => v.card);
+    if (copy.running) return;
+    const cards = mountedVols.filter((v) => v.card);
     const inserted = cards.filter((v) => !before.has(v.path));
     if (!firstRun && inserted.length === 1) await pick(inserted[0]);
-    else if (!scan && cards.length === 1) await pick(cards[0]);
+    else if (firstRun && !scan && cards.length === 1) await pick(cards[0]);
   }
 
   /** Any drive or folder: a card with an odd name, or a card already copied to disk. */
@@ -28,7 +37,7 @@
     const path = await open({ directory: true, title: t('source.choose') });
     if (typeof path !== 'string') return;
     const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-    if (!volumes.some((v) => v.path === path)) volumes = [...volumes, { path, name, card: null }];
+    if (!volumes.some((v) => v.path === path)) manual = [...manual, { path, name, card: null }];
     await pick({ path, name, card: null });
   }
 

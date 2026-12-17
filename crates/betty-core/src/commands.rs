@@ -27,6 +27,8 @@ pub static COMMANDS: &[CommandInfo] = &[
     CommandInfo { name: "copy.plan", summary: "Where each file will go: { project, sidecars?, other? }", run: plan },
     CommandInfo { name: "presets.list", summary: "Built-in presets: { lang }", run: presets_list },
     CommandInfo { name: "presets.load", summary: "Replace the structure with a preset (undoable): { id, lang }", run: presets_load },
+    CommandInfo { name: "presets.save", summary: "Save the current structure as a preset: { name }", run: presets_save },
+    CommandInfo { name: "presets.delete", summary: "Delete one of the user's presets: { id }", run: presets_delete },
     CommandInfo { name: "files.list", summary: "Photos, videos and audio of the card, with their folder", run: files },
     CommandInfo { name: "files.path", summary: "Full path of a file on the card: { key }", run: file_path },
     CommandInfo { name: "moments.groups", summary: "Files grouped by time, cut at gaps: { gapMinutes }", run: moment_groups },
@@ -42,8 +44,15 @@ fn list(_: &mut Engine, _: Value) -> Result<Value, CommandError> {
     ))
 }
 
-fn volumes(_: &mut Engine, _: Value) -> Result<Value, CommandError> {
-    to_value(betty_detect::list_volumes())
+/// Camera cards only. The volume list is read every few seconds, but a
+/// volume is inspected only once, when it is first seen.
+fn volumes(e: &mut Engine, _: Value) -> Result<Value, CommandError> {
+    let mounted = betty_detect::mounted();
+    e.volumes.retain(|p, _| mounted.contains(p));
+    for p in mounted {
+        e.volumes.entry(p.clone()).or_insert_with(|| betty_detect::inspect(&p));
+    }
+    to_value(e.volumes.values().flatten().collect::<Vec<_>>())
 }
 
 fn scan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
@@ -119,23 +128,49 @@ struct PresetArgs {
     id: String,
     #[serde(default)]
     lang: String,
+    #[serde(default)]
+    name: String,
 }
 
-fn presets_list(_: &mut Engine, args: Value) -> Result<Value, CommandError> {
-    let a: PresetArgs = serde_json::from_value(if args.is_null() { json!({}) } else { args })?;
-    Ok(Value::Array(
-        crate::presets::PRESETS
-            .iter()
-            .map(|p| json!({ "id": p.id, "name": if a.lang == "fr" { p.fr } else { p.en } }))
-            .collect(),
-    ))
+fn preset_args(args: Value) -> Result<PresetArgs, CommandError> {
+    Ok(serde_json::from_value(if args.is_null() { json!({}) } else { args })?)
+}
+
+/// Built-in presets, then the user's own (id `user:<name>`).
+fn presets_list(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
+    let a = preset_args(args)?;
+    let mut out: Vec<Value> = crate::presets::PRESETS
+        .iter()
+        .map(|p| json!({ "id": p.id, "name": if a.lang == "fr" { p.fr } else { p.en }, "user": false }))
+        .collect();
+    for name in crate::presets::user_names(e.presets_dir.as_deref()) {
+        out.push(json!({ "id": format!("user:{name}"), "name": name, "user": true }));
+    }
+    Ok(Value::Array(out))
 }
 
 fn presets_load(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
-    let a: PresetArgs = serde_json::from_value(args)?;
-    let s = crate::presets::build(&a.id, a.lang == "fr").ok_or(CommandError::State("unknown preset"))?;
+    let a = preset_args(args)?;
+    let s = match a.id.strip_prefix("user:") {
+        Some(name) => crate::presets::load_user(e.presets_dir.as_deref(), name)?,
+        None => crate::presets::build(&a.id, a.lang == "fr").ok_or(CommandError::State("unknown preset"))?,
+    };
     e.editor.apply(Op::Load { structure: s })?;
     state(e)
+}
+
+fn presets_save(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
+    let a = preset_args(args)?;
+    let name = betty_structure::clean_name(&a.name)?;
+    crate::presets::save_user(e.presets_dir.as_deref(), &name, e.editor.structure())?;
+    Ok(json!({ "id": format!("user:{name}") }))
+}
+
+fn presets_delete(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
+    let a = preset_args(args)?;
+    let name = a.id.strip_prefix("user:").ok_or(CommandError::State("built-in presets cannot be deleted"))?;
+    crate::presets::delete_user(e.presets_dir.as_deref(), name)?;
+    Ok(Value::Null)
 }
 
 fn file_path(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
@@ -276,6 +311,25 @@ mod tests {
         let job = e.copy_job(json!({ "project": "2026-06-14_Test", "dests": ["/tmp/w"] })).unwrap();
         assert_eq!(job.items[1].rel, std::path::Path::new("2026-06-14_Test/Video/P1000002.MOV"));
         assert!(e.copy_job(json!({ "project": "a/b", "dests": ["/tmp/w"] })).is_err());
+    }
+
+    #[test]
+    fn user_presets_round_trip() {
+        let dir = std::env::temp_dir().join(format!("betty-presets-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut e = Engine::with_presets_dir(dir.clone());
+        e.run("presets.load", json!({ "id": "wedding", "lang": "fr" })).unwrap();
+        e.run("structure.apply", json!({ "op": "add", "name": "Drone", "parent": null, "rule": { "type": "manual" } })).unwrap();
+        e.run("presets.save", json!({ "name": "Mon mariage" })).unwrap();
+        let list = e.run("presets.list", json!({ "lang": "fr" })).unwrap();
+        assert!(list.as_array().unwrap().iter().any(|p| p["id"] == "user:Mon mariage"));
+
+        // Survives a new session (Betty starts clean on each launch).
+        let mut e = Engine::with_presets_dir(dir.clone());
+        let r = e.run("presets.load", json!({ "id": "user:Mon mariage" })).unwrap();
+        assert!(r["structure"]["folders"].as_array().unwrap().iter().any(|f| f["name"] == "Drone"));
+        e.run("presets.delete", json!({ "id": "user:Mon mariage" })).unwrap();
+        assert!(e.run("presets.delete", json!({ "id": "wedding" })).is_err());
     }
 
     #[test]

@@ -5,7 +5,7 @@
 
 mod volumes;
 
-pub use volumes::{list_volumes, Volume};
+pub use volumes::{inspect, list_volumes, looks_like_card, mounted, Volume};
 
 use betty_media::{classify, MediaKind};
 use serde::Serialize;
@@ -106,7 +106,7 @@ pub fn scan(root: &Path) -> io::Result<Scan> {
         for e in entries {
             let name = e.file_name();
             let name = name.to_string_lossy();
-            if name.starts_with('.') || is_system_dir(&name) {
+            if name.starts_with('.') || is_system_dir(&name) || name.ends_with(".app") || name.ends_with(".photoslibrary") || name.ends_with(".fcpbundle") {
                 continue;
             }
             let ft = match e.file_type() {
@@ -143,6 +143,8 @@ fn is_system_dir(name: &str) -> bool {
     matches!(
         name,
         "System Volume Information" | "$RECYCLE.BIN" | "Trashes" | "Spotlight-V100" | "fseventsd"
+            // Apps, games and system folders on an external drive are never rushes.
+            | "Applications" | "Library" | "System" | "steamapps" | "SteamLibrary" | "node_modules"
     )
 }
 

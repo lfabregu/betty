@@ -68,6 +68,50 @@ pub fn build(id: &str, fr: bool) -> Option<Structure> {
     Some(s)
 }
 
+// The user's presets: `<dir>/<name>.json`, folders only (no files, no moments).
+
+use std::path::Path;
+
+fn no_dir() -> std::io::Error {
+    std::io::Error::other("no preset folder")
+}
+
+pub fn user_names(dir: Option<&Path>) -> Vec<String> {
+    let mut out: Vec<String> = dir
+        .and_then(|d| std::fs::read_dir(d).ok())
+        .map(|rd| {
+            rd.flatten()
+                .filter_map(|e| {
+                    let p = e.path();
+                    (p.extension()? == "json").then(|| p.file_stem()?.to_str().map(String::from))?
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    out.sort_by_key(|n| n.to_lowercase());
+    out
+}
+
+pub fn save_user(dir: Option<&Path>, name: &str, s: &Structure) -> std::io::Result<()> {
+    let dir = dir.ok_or_else(no_dir)?;
+    std::fs::create_dir_all(dir)?;
+    let mut s = s.clone();
+    s.moments.clear();
+    s.excluded.clear();
+    let json = serde_json::to_string_pretty(&s).map_err(std::io::Error::other)?;
+    std::fs::write(dir.join(format!("{name}.json")), json)
+}
+
+pub fn load_user(dir: Option<&Path>, name: &str) -> std::io::Result<Structure> {
+    let dir = dir.ok_or_else(no_dir)?;
+    let json = std::fs::read_to_string(dir.join(format!("{name}.json")))?;
+    serde_json::from_str(&json).map_err(std::io::Error::other)
+}
+
+pub fn delete_user(dir: Option<&Path>, name: &str) -> std::io::Result<()> {
+    std::fs::remove_file(dir.ok_or_else(no_dir)?.join(format!("{name}.json")))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

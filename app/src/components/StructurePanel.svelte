@@ -8,12 +8,39 @@
   let newName = $state('');
   let editing = $state<number | null>(null);
   let dropOn = $state<number | null>(null);
-  let presets = $state<{ id: string; name: string }[]>([]);
+  type Preset = { id: string; name: string; user: boolean };
+  let presets = $state<Preset[]>([]);
   let preset = $state('');
+  let saving = $state(false);
+  let presetName = $state('');
 
+  const listPresets = () => run<Preset[]>('presets.list', { lang: i18n.lang }).then((p) => (presets = p));
   $effect(() => {
-    run<{ id: string; name: string }[]>('presets.list', { lang: i18n.lang }).then((p) => (presets = p));
+    void i18n.lang;
+    listPresets();
   });
+  const builtIn = $derived(presets.filter((p) => !p.user));
+  const mine = $derived(presets.filter((p) => p.user));
+  const current_ = $derived(presets.find((p) => p.id === preset));
+
+  // Save the structure on screen as one of my presets (kept after quitting).
+  async function savePreset(e: SubmitEvent) {
+    e.preventDefault();
+    const name = presetName.trim();
+    if (!name) return;
+    const r = await run<{ id: string }>('presets.save', { name });
+    await listPresets();
+    preset = r.id;
+    presetName = '';
+    saving = false;
+  }
+
+  async function deletePreset() {
+    if (!current_?.user) return;
+    await run('presets.delete', { id: current_.id });
+    preset = '';
+    await listPresets();
+  }
 
   async function loadPreset() {
     if (!preset) return;
@@ -90,11 +117,28 @@
       <span class="label">{t('preset')}</span>
       <select class="field" bind:value={preset} onchange={loadPreset}>
         <option value="">{t('preset.none')}</option>
-        {#each presets as p}<option value={p.id}>{p.name}</option>{/each}
+        {#each builtIn as p}<option value={p.id}>{p.name}</option>{/each}
+        {#if mine.length}
+          <optgroup label={t('preset.mine')}>
+            {#each mine as p}<option value={p.id}>{p.name}</option>{/each}
+          </optgroup>
+        {/if}
       </select>
     </label>
     <button class="btn" onclick={() => { preset = ''; current = null; clear(); }} disabled={!folders.length && !session.model.canUndo}>{t('action.clear')}</button>
   </div>
+  {#if saving}
+    <form class="save" onsubmit={savePreset}>
+      <!-- svelte-ignore a11y_autofocus -->
+      <input class="field" autofocus placeholder={t('preset.name')} bind:value={presetName} onkeydown={(e) => e.key === 'Escape' && (saving = false)} />
+      <button class="btn">{t('preset.save')}</button>
+    </form>
+  {:else}
+    <div class="presetActions">
+      <button class="link" disabled={!folders.length} onclick={() => { presetName = current_?.user ? current_.name : ''; saving = true; }}>{t('preset.saveAs')}</button>
+      {#if current_?.user}<button class="link danger" onclick={deletePreset}>{t('preset.delete')}</button>{/if}
+    </div>
+  {/if}
 </div>
 
 <div class="tree">
@@ -181,6 +225,12 @@
   label { display: flex; flex-direction: column; gap: 6px; }
   .row { display: flex; gap: 8px; align-items: flex-end; }
   .grow { flex: 1; }
+  .save { display: flex; gap: 6px; margin: 0; }
+  .presetActions { display: flex; gap: 14px; margin-top: -4px; }
+  .link { background: none; border: none; padding: 0; font-size: var(--size-small); color: var(--accent-text); }
+  .link:disabled { color: var(--text-muted); }
+  .link.danger { color: var(--text-muted); }
+  .link.danger:hover { color: #ff8a80; }
   .tree { flex: 1; min-height: 0; padding: 12px 10px; display: flex; flex-direction: column; gap: 1px; overflow: auto; }
   .head { display: flex; justify-content: space-between; align-items: center; padding: 0 4px 8px; }
   .empty {

@@ -35,11 +35,20 @@ pub enum CommandError {
 pub struct Engine {
     pub(crate) editor: Editor,
     pub(crate) scan: Option<Scan>,
+    /// Each mounted volume is inspected once, when it appears.
+    pub(crate) volumes: std::collections::BTreeMap<std::path::PathBuf, Option<betty_detect::Volume>>,
+    /// Where the user's own presets are kept (one JSON file each).
+    pub(crate) presets_dir: Option<std::path::PathBuf>,
 }
 
 impl Engine {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// An engine that saves the user's presets in `dir`.
+    pub fn with_presets_dir(dir: std::path::PathBuf) -> Self {
+        Self { presets_dir: Some(dir), ..Self::default() }
     }
 
     /// Runs a command by name.

@@ -2,7 +2,7 @@
 
 use crate::{card_kind, CardKind};
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Volume {
@@ -12,25 +12,55 @@ pub struct Volume {
     pub card: Option<CardKind>,
 }
 
-/// Lists mounted volumes except the system disk.
-pub fn list_volumes() -> Vec<Volume> {
+/// Mounted volumes, except the system disk. Only lists them: nothing on
+/// them is opened.
+pub fn mounted() -> Vec<PathBuf> {
     let mut paths = candidates();
     paths.sort();
     paths.dedup();
     paths
-        .into_iter()
-        .filter(|p| p.is_dir() && !is_installer(p))
-        .map(|path| Volume {
-            name: display_name(&path),
-            card: card_kind(&path),
-            path,
-        })
-        .collect()
+}
+
+/// Folders a camera or recorder writes at the root of its card.
+const CARD_ROOTS: &[&str] = &["DCIM", "PRIVATE", "CLIP", "XDROOT", "AVCHD", "MP_ROOT", "CONTENTS", "M4ROOT"];
+
+/// True when the volume has a camera folder at its root. Looks up a few
+/// names only: a music drive or a games disk is never browsed.
+pub fn looks_like_card(root: &Path) -> bool {
+    CARD_ROOTS.iter().any(|n| root.join(n).is_dir())
+}
+
+/// A mounted volume as a source. Every drive can be a source (a card, an
+/// SSD with a dérush, a sound recorder); only a camera card gets a `card`
+/// kind, which is what auto-selection goes by. App installers are left out.
+/// Call once per mounted volume.
+pub fn inspect(path: &Path) -> Option<Volume> {
+    if is_installer(path) {
+        return None;
+    }
+    let card = if looks_like_card(path) { card_kind(path) } else { audio_recorder(path) };
+    Some(Volume { name: display_name(path), card, path: path.to_path_buf() })
+}
+
+/// Sound recorders (MixPre, Zoom…) write WAV files at the root or one folder down.
+fn audio_recorder(root: &Path) -> Option<CardKind> {
+    let is_wav = |p: &Path| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("wav"));
+    let top: Vec<PathBuf> = std::fs::read_dir(root).ok()?.flatten().take(64).map(|e| e.path()).collect();
+    let found = top.iter().any(|p| is_wav(p))
+        || top.iter().filter(|p| p.is_dir()).take(8).any(|d| {
+            std::fs::read_dir(d).map(|rd| rd.flatten().take(32).any(|e| is_wav(&e.path()))).unwrap_or(false)
+        });
+    found.then_some(CardKind::Audio)
+}
+
+/// Sources among the mounted volumes.
+pub fn list_volumes() -> Vec<Volume> {
+    mounted().iter().filter_map(|p| inspect(p)).collect()
 }
 
 /// A mounted app installer (a .dmg with an app and an Applications link).
 /// Never a card, so it is not listed.
-fn is_installer(path: &std::path::Path) -> bool {
+fn is_installer(path: &Path) -> bool {
     if path.join("DCIM").is_dir() || path.join("PRIVATE").is_dir() {
         return false;
     }
@@ -99,5 +129,12 @@ mod tests {
         std::fs::create_dir_all(root.join("card/DCIM/100_PANA")).unwrap();
         assert!(is_installer(&root.join("dmg")));
         assert!(!is_installer(&root.join("card")));
+        std::fs::create_dir_all(root.join("ssd/Albums")).unwrap();
+        assert_eq!(inspect(&root.join("ssd")).unwrap().card, None); // listed, not auto-picked
+        assert!(inspect(&root.join("dmg")).is_none());
+        assert_eq!(inspect(&root.join("card")).unwrap().card, Some(CardKind::Panasonic));
+        std::fs::create_dir_all(root.join("mixpre/FOLDER01")).unwrap();
+        std::fs::write(root.join("mixpre/FOLDER01/T001.WAV"), b"x").unwrap();
+        assert_eq!(inspect(&root.join("mixpre")).unwrap().card, Some(CardKind::Audio));
     }
 }

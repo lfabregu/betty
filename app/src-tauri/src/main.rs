@@ -27,7 +27,13 @@ fn main() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(Mutex::new(Engine::new()))
+        .setup(|app| {
+            // Presets the user saves live with the settings: they survive
+            // quitting, unlike the session itself.
+            let dir = app.path().app_config_dir()?.join("presets");
+            app.manage(Mutex::new(Engine::with_presets_dir(dir)));
+            Ok(())
+        })
         .manage(copy::CopyState::default())
         .invoke_handler(tauri::generate_handler![run, copy::copy_start, copy::copy_cancel, thumbs::thumb, uninstall::uninstall])
         .build(tauri::generate_context!())

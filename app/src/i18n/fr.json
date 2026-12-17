@@ -150,5 +150,10 @@
   "copy.kv.renamed": "Renommés (nom pris)",
   "copy.kv.excluded": "Pas copiés",
   "copy.kv.check": "Contrôle",
-  "copy.again": "Recopier"
+  "copy.again": "Recopier",
+  "preset.mine": "Mes presets",
+  "preset.name": "Nom du preset",
+  "preset.save": "Enregistrer",
+  "preset.saveAs": "Enregistrer comme preset…",
+  "preset.delete": "Supprimer ce preset"
 }
