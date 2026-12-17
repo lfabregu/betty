@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Toggle from './Toggle.svelte';
   import { run, type Folder, type Rule } from '../lib/engine';
   import { session, apply, clear, assign, loadStructure } from '../lib/session.svelte';
   import { t, i18n, type Key } from '../lib/i18n.svelte';
@@ -156,12 +157,9 @@
 <div class="top">
   <label>
     <span class="label">{t('project')}</span>
-    <input class="field" bind:value={session.project} placeholder="2026-06-14_Project" spellcheck="false" />
+    <input class="field" bind:value={session.project} placeholder="2026-06-14_18h30" spellcheck="false" />
   </label>
-  <label class="toggle">
-    <input type="checkbox" bind:checked={session.byCamera} />
-    <span>{t('option.byCamera')}</span>
-  </label>
+  <Toggle bind:checked={session.byCamera} label={t('option.byCamera')} />
   <div class="row">
     <label class="grow">
       <span class="label">{t('preset')}</span>
@@ -329,6 +327,4 @@
   .legend .auto { background: #4a6aa8; }
   .legend .manual { background: #8a6aad; }
   .legend .fixed { background: #555; }
-  .toggle { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text); cursor: pointer; }
-  .toggle input { accent-color: var(--accent); margin: 0; }
 </style>

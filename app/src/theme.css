@@ -57,3 +57,14 @@ button:disabled { cursor: default; opacity: 0.45; }
   background: var(--raised); border: 1px solid #383838; border-radius: var(--radius);
   padding: 7px 10px; color: var(--text-strong); width: 100%;
 }
+
+/* Sliders in Betty's style, never the system's. */
+input[type='range'] { -webkit-appearance: none; appearance: none; height: 16px; background: transparent; cursor: pointer; }
+input[type='range']::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: var(--line-strong); }
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4.5px; border-radius: 50%;
+  background: #e6e6e6; border: none; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+input[type='range']:hover::-webkit-slider-thumb { background: #fff; }
+input[type='range']::-moz-range-track { height: 3px; border-radius: 2px; background: var(--line-strong); }
+input[type='range']::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: #e6e6e6; border: none; }

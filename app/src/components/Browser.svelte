@@ -66,7 +66,7 @@
   .chips button.active { background: var(--raised-2); color: var(--text-strong); }
   .spacer { flex: 1; }
   .hint { white-space: nowrap; }
-  input[type='range'] { width: 110px; accent-color: var(--accent); }
+  input[type='range'] { width: 110px; }
   .grid {
     flex: 1; overflow: auto; padding: 14px; display: grid; gap: 14px 10px; align-content: start;
     grid-template-columns: repeat(auto-fill, minmax(var(--tile), 1fr));
