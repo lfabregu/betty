@@ -58,6 +58,68 @@ fn menu(app: &AppHandle, s: &Seen) -> tauri::Result<Menu<tauri::Wry>> {
     Ok(m)
 }
 
+/// Set only by a real quit (the icon's menu, uninstall): ⌘Q and closing
+/// the window just hide Betty, which stays in the menu bar.
+static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn quit(app: &AppHandle) {
+    QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
+    app.exit(0);
+}
+
+pub fn quitting() -> bool {
+    QUITTING.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+pub fn hide_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.hide();
+    }
+}
+
+/// The Mac menu bar of the window: same as the default one, except ⌘Q
+/// hides the window instead of quitting.
+#[cfg(target_os = "macos")]
+pub fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    use tauri::menu::Submenu;
+    let fr = app.state::<Mutex<Engine>>().lock().map(|e| e.lang() == "fr").unwrap_or(false);
+    let betty = Submenu::with_items(
+        app,
+        "Betty",
+        true,
+        &[
+            &PredefinedMenuItem::about(app, None, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "hide-window", if fr { "Fermer la fenêtre" } else { "Close window" }, true, Some("CmdOrCtrl+Q"))?,
+            &MenuItem::with_id(app, "quit", if fr { "Quitter Betty" } else { "Quit Betty" }, true, Some("Alt+CmdOrCtrl+Q"))?,
+        ],
+    )?;
+    let edit = Submenu::with_items(
+        app,
+        if fr { "Édition" } else { "Edit" },
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+    let window = Submenu::with_items(
+        app,
+        if fr { "Fenêtre" } else { "Window" },
+        true,
+        &[&PredefinedMenuItem::minimize(app, None)?, &PredefinedMenuItem::fullscreen(app, None)?],
+    )?;
+    Menu::with_items(app, &[&betty, &edit, &window])
+}
+
 pub fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
@@ -95,7 +157,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
             let id = event.id().as_ref();
             match id {
                 "open" => show_main(app),
-                "quit" => app.exit(0),
+                "quit" => quit(app),
                 "login" => {
                     let auto = app.autolaunch();
                     let _ = if auto.is_enabled().unwrap_or(false) { auto.disable() } else { auto.enable() };

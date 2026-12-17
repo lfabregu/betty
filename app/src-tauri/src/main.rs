@@ -34,6 +34,16 @@ fn main() {
             // quitting, unlike the session itself.
             let dir = app.path().app_config_dir()?.join("presets");
             app.manage(Mutex::new(Engine::with_presets_dir(dir)));
+            #[cfg(target_os = "macos")]
+            {
+                let menu = tray::app_menu(app.handle())?;
+                app.set_menu(menu)?;
+                app.on_menu_event(|app, e| match e.id().as_ref() {
+                    "hide-window" => tray::hide_main(app),
+                    "quit" => tray::quit(app),
+                    _ => {}
+                });
+            }
             // Without a menu bar (some Linux desktops) Betty runs without the icon.
             if let Err(e) = tray::start(app.handle()) {
                 eprintln!("menu bar icon unavailable: {e}");
@@ -59,6 +69,15 @@ fn main() {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = event {
                 tray::show_main(app);
+            }
+            // ⌘Q, the Dock's Quit: Betty stays in the menu bar. Only the
+            // icon's "Quit Betty" (or ⌥⌘Q) really quits; restarts after an
+            // update always go through.
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = &event {
+                if !tray::quitting() && *code != Some(tauri::RESTART_EXIT_CODE) {
+                    api.prevent_exit();
+                    tray::hide_main(app);
+                }
             }
             if let tauri::RunEvent::Exit = event {
                 if let Ok(dir) = app.path().app_cache_dir() {

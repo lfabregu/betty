@@ -68,7 +68,7 @@ pub fn uninstall(app: AppHandle) -> Result<(), String> {
         }
     }
 
-    app.exit(0);
+    crate::tray::quit(&app);
     Ok(())
 }
 
