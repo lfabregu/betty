@@ -23,8 +23,8 @@ pub struct FileFacts {
     pub height: Option<u32>,
     pub fps: Option<f32>,
     pub orientation: Option<Orientation>,
-    /// Manual folders the user put this file in (moments, scenes…).
-    pub manual: Vec<FolderId>,
+    /// Moment the user put this file in (Ceremony, Party…).
+    pub moment: Option<String>,
 }
 
 impl Filter {
@@ -67,6 +67,12 @@ fn base_folder(f: &FileFacts) -> &'static str {
 
 /// Relative folder path for a file, as path segments.
 pub fn route(s: &Structure, f: &FileFacts) -> Vec<String> {
+    route_in(s, f).0
+}
+
+/// Like [`route`], plus the deepest folder of the structure the file
+/// lands in (`None` when it falls back to the base type folder).
+pub fn route_in(s: &Structure, f: &FileFacts) -> (Vec<String>, Option<FolderId>) {
     let mut path = Vec::new();
     let mut level: Option<FolderId> = None;
     loop {
@@ -75,7 +81,7 @@ pub fn route(s: &Structure, f: &FileFacts) -> Vec<String> {
             let accepted = match &child.rule {
                 Rule::Fixed => None,
                 Rule::Match(filter) => filter.matches(f).then(Vec::new),
-                Rule::Manual => f.manual.contains(&child.id).then(Vec::new),
+                Rule::Manual => f.moment.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(&child.name)).then(Vec::new),
                 Rule::SplitBy(field) => field_value(*field, f).map(|v| vec![sanitize(&v)]),
             };
             if let Some(extra) = accepted {
@@ -93,7 +99,7 @@ pub fn route(s: &Structure, f: &FileFacts) -> Vec<String> {
     if path.is_empty() {
         path.push(base_folder(f).to_string());
     }
-    path
+    (path, level)
 }
 
 fn sanitize(v: &str) -> String {
@@ -137,11 +143,16 @@ mod tests {
     #[test]
     fn manual_folders_take_assigned_files() {
         let mut s = Structure::new();
-        let c = s.add("Ceremony", None, Rule::Manual).unwrap();
+        let p = s.add("Photo", None, Rule::Match(Filter::Kind { kind: MediaKind::Photo })).unwrap();
+        s.add("Ceremony", Some(p), Rule::Manual).unwrap();
+        let v = s.add("Video", None, Rule::Match(Filter::Kind { kind: MediaKind::Video })).unwrap();
+        s.add("Ceremony", Some(v), Rule::Manual).unwrap();
         let mut f = video(50.0, "S1 II");
         assert_eq!(route(&s, &f), vec!["Video"]);
-        f.manual.push(c);
-        assert_eq!(route(&s, &f), vec!["Ceremony"]);
+        f.moment = Some("ceremony".into());
+        assert_eq!(route(&s, &f), vec!["Video", "Ceremony"]);
+        let photo = FileFacts { kind: Some(MediaKind::Photo), moment: Some("Ceremony".into()), ..Default::default() };
+        assert_eq!(route(&s, &photo), vec!["Photo", "Ceremony"]);
     }
 
     #[test]

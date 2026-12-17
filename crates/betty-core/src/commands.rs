@@ -25,6 +25,11 @@ pub static COMMANDS: &[CommandInfo] = &[
     CommandInfo { name: "structure.undo", summary: "Undo the last structure edit", run: undo },
     CommandInfo { name: "structure.redo", summary: "Redo", run: redo },
     CommandInfo { name: "copy.plan", summary: "Where each file will go: { project, sidecars?, other? }", run: plan },
+    CommandInfo { name: "presets.list", summary: "Built-in presets: { lang }", run: presets_list },
+    CommandInfo { name: "presets.load", summary: "Replace the structure with a preset (undoable): { id, lang }", run: presets_load },
+    CommandInfo { name: "files.list", summary: "Photos, videos and audio of the card, with their folder", run: files },
+    CommandInfo { name: "files.path", summary: "Full path of a file on the card: { key }", run: file_path },
+    CommandInfo { name: "moments.groups", summary: "Files grouped by time, cut at gaps: { gapMinutes }", run: moment_groups },
 ];
 
 fn to_value<T: Serialize>(v: T) -> Result<Value, CommandError> {
@@ -60,11 +65,107 @@ fn scan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
 }
 
 fn state(e: &Engine) -> Result<Value, CommandError> {
+    let s = e.editor.structure();
     Ok(json!({
-        "structure": e.editor.structure(),
+        "structure": s,
+        "moments": s.moment_names(),
+        "counts": e.scan.as_ref().map(|scan| crate::plan::counts(scan, s)).unwrap_or_default(),
         "canUndo": e.editor.can_undo(),
         "canRedo": e.editor.can_redo(),
     }))
+}
+
+fn files(e: &mut Engine, _: Value) -> Result<Value, CommandError> {
+    let scan = e.scan.as_ref().ok_or(CommandError::State("no card"))?;
+    let s = e.editor.structure();
+    let sidecars: Vec<usize> = scan.files.iter().filter_map(|f| f.sidecar_of).collect();
+    // RAW + JPEG of the same shot: the JPEG points to its RAW.
+    let stem = |f: &betty_detect::ScannedFile| f.path.with_extension("").to_string_lossy().to_ascii_uppercase();
+    let raws: std::collections::HashMap<String, String> = scan
+        .files
+        .iter()
+        .filter(|f| betty_media::photo_format(&f.path) == Some(betty_media::PhotoFormat::Raw))
+        .map(|f| (stem(f), crate::plan::key(f)))
+        .collect();
+    let out: Vec<Value> = scan
+        .files
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| crate::plan::is_media(f))
+        .map(|(i, f)| {
+            let key = crate::plan::key(f);
+            let (dest, _) = crate::plan::place(scan, s, i);
+            json!({
+                "key": key,
+                "name": f.path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(),
+                "ext": f.path.extension().map(|x| x.to_string_lossy().to_ascii_uppercase()).unwrap_or_default(),
+                "kind": f.kind,
+                "size": f.size,
+                "modified": f.modified,
+                "excluded": s.excluded.contains(&key),
+                "moment": s.moments.get(&key),
+                "dest": dest.parent().map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default(),
+                "sidecars": sidecars.iter().filter(|&&m| m == i).count(),
+                "rawOf": (betty_media::photo_format(&f.path) == Some(betty_media::PhotoFormat::Jpeg)).then(|| raws.get(&stem(f))).flatten(),
+            })
+        })
+        .collect();
+    Ok(Value::Array(out))
+}
+
+#[derive(serde::Deserialize)]
+struct PresetArgs {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    lang: String,
+}
+
+fn presets_list(_: &mut Engine, args: Value) -> Result<Value, CommandError> {
+    let a: PresetArgs = serde_json::from_value(if args.is_null() { json!({}) } else { args })?;
+    Ok(Value::Array(
+        crate::presets::PRESETS
+            .iter()
+            .map(|p| json!({ "id": p.id, "name": if a.lang == "fr" { p.fr } else { p.en } }))
+            .collect(),
+    ))
+}
+
+fn presets_load(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
+    let a: PresetArgs = serde_json::from_value(args)?;
+    let s = crate::presets::build(&a.id, a.lang == "fr").ok_or(CommandError::State("unknown preset"))?;
+    e.editor.apply(Op::Load { structure: s })?;
+    state(e)
+}
+
+fn file_path(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
+    #[derive(serde::Deserialize)]
+    struct Args {
+        key: String,
+    }
+    let a: Args = serde_json::from_value(args)?;
+    let scan = e.scan.as_ref().ok_or(CommandError::State("no card"))?;
+    let f = scan
+        .files
+        .iter()
+        .find(|f| crate::plan::key(f) == a.key)
+        .ok_or(CommandError::State("file not on this card"))?;
+    Ok(json!(scan.root.join(&f.path)))
+}
+
+fn moment_groups(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Args {
+        #[serde(default = "fifteen")]
+        gap_minutes: u64,
+    }
+    fn fifteen() -> u64 {
+        15
+    }
+    let a: Args = serde_json::from_value(if args.is_null() { json!({}) } else { args })?;
+    let scan = e.scan.as_ref().ok_or(CommandError::State("no card"))?;
+    to_value(crate::plan::groups(scan, a.gap_minutes))
 }
 
 fn structure(e: &mut Engine, _: Value) -> Result<Value, CommandError> {
@@ -112,7 +213,8 @@ fn plan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
             })
         })
         .collect();
-    Ok(json!({ "project": project, "count": files.len(), "bytes": bytes, "files": files, "skipped": scan.files.len() - routes.len() }))
+    Ok(json!({ "project": project, "count": files.len(), "bytes": bytes, "files": files, "skipped": if a.other { 0 } else { scan.totals.other },
+        "excluded": e.editor.structure().excluded.len() }))
 }
 
 #[cfg(test)]
@@ -152,6 +254,25 @@ mod tests {
         assert_eq!(r["count"], 2);
         assert_eq!(r["skipped"], 1);
         assert_eq!(r["files"][0]["dest"], "Photo/P1000001.RW2");
+
+        // A moment folder under Photo takes the photo put in that moment.
+        let r = e.run("structure.apply", json!({ "op": "add", "name": "Photo", "parent": null, "rule": { "type": "match", "by": "kind", "kind": "photo" } })).unwrap();
+        let photo = r["structure"]["folders"][0]["id"].clone();
+        e.run("structure.apply", json!({ "op": "add", "name": "Ceremony", "parent": photo, "rule": { "type": "manual" } })).unwrap();
+        e.run("structure.apply", json!({ "op": "assign", "files": ["DCIM/100_PANA/P1000001.RW2"], "moment": "Ceremony" })).unwrap();
+        let r = e.run("copy.plan", json!({ "project": "x" })).unwrap();
+        assert_eq!(r["files"][0]["dest"], "Photo/Ceremony/P1000001.RW2");
+        let r = e.run("structure.get", Value::Null).unwrap();
+        assert_eq!(r["counts"]["1"], 1);
+        assert_eq!(r["moments"][0], "Ceremony");
+
+        // Left out of the copy, then back after undo.
+        e.run("structure.apply", json!({ "op": "include", "files": ["DCIM/100_PANA/P1000002.MOV"], "include": false })).unwrap();
+        assert_eq!(e.run("copy.plan", json!({ "project": "x" })).unwrap()["count"], 1);
+        e.run("structure.undo", Value::Null).unwrap();
+        assert_eq!(e.run("copy.plan", json!({ "project": "x" })).unwrap()["count"], 2);
+        assert_eq!(e.run("moments.groups", Value::Null).unwrap().as_array().unwrap().len(), 1);
+        e.run("structure.clear", Value::Null).unwrap();
         let job = e.copy_job(json!({ "project": "2026-06-14_Test", "dests": ["/tmp/w"] })).unwrap();
         assert_eq!(job.items[1].rel, std::path::Path::new("2026-06-14_Test/Video/P1000002.MOV"));
         assert!(e.copy_job(json!({ "project": "a/b", "dests": ["/tmp/w"] })).is_err());

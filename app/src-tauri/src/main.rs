@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod copy;
+mod thumbs;
 mod uninstall;
 
 use betty_core::Engine;
@@ -27,7 +28,7 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Mutex::new(Engine::new()))
         .manage(copy::CopyState::default())
-        .invoke_handler(tauri::generate_handler![run, copy::copy_start, copy::copy_cancel, uninstall::uninstall])
+        .invoke_handler(tauri::generate_handler![run, copy::copy_start, copy::copy_cancel, thumbs::thumb, uninstall::uninstall])
         .run(tauri::generate_context!())
         .expect("failed to start Betty");
 }

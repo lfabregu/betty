@@ -11,8 +11,21 @@ export type MediaTotals = {
 };
 export type Volume = { path: string; name: string; card: string | null };
 export type ScanResult = { root: string; card: string | null; totals: MediaTotals; files: number; project: string };
-export type Folder = { id: number; name: string; parent: number | null; rule: { type: string } };
-export type StructureState = { structure: { folders: Folder[] }; canUndo: boolean; canRedo: boolean };
+export type Rule = { type: 'fixed' | 'manual' | 'match' | 'splitBy'; by?: string; kind?: string; format?: string };
+export type Folder = { id: number; name: string; parent: number | null; rule: Rule };
+export type StructureState = {
+  structure: { folders: Folder[] };
+  moments: string[];
+  counts: Record<string, number>;
+  canUndo: boolean;
+  canRedo: boolean;
+};
+export type MediaFile = {
+  key: string; name: string; ext: string; kind: 'photo' | 'video' | 'audio'; size: number;
+  modified: number | null; excluded: boolean; moment: string | null; dest: string; sidecars: number;
+  rawOf: string | null;
+};
+export type Group = { start: number; end: number; files: string[] };
 
 export type PlanFile = { source: string; dest: string; size: number; kind: string; modified: number | null };
-export type Plan = { project: string; count: number; bytes: number; files: PlanFile[]; skipped: number };
+export type Plan = { project: string; count: number; bytes: number; files: PlanFile[]; skipped: number; excluded: number };

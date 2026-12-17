@@ -7,6 +7,7 @@
 
 mod commands;
 mod plan;
+mod presets;
 
 pub use betty_copy::{Job, Progress, Report};
 pub use commands::{CommandInfo, COMMANDS};

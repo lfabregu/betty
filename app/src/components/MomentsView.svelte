@@ -1,0 +1,225 @@
+<script lang="ts">
+  import Tile from './Tile.svelte';
+  import SelectionBar from './SelectionBar.svelte';
+  import { run, type Group } from '../lib/engine';
+  import { session, select, tiles, addMoment, assign } from '../lib/session.svelte';
+  import { t } from '../lib/i18n.svelte';
+  import { clock, day } from '../lib/time';
+
+  let gap = $state(Number(localStorage.getItem('betty.gap') ?? 15));
+  $effect(() => localStorage.setItem('betty.gap', String(gap)));
+  let groups = $state<Group[]>([]);
+  let newMoment = $state('');
+
+  $effect(() => {
+    const g = gap;
+    void session.files; // regroup when the card changes
+    run<Group[]>('moments.groups', { gapMinutes: g }).then((r) => (groups = r));
+  });
+
+  const byKey = $derived(new Map(tiles(session.files).map((f) => [f.key, f])));
+  const blocks = $derived(
+    groups
+      .map((g) => ({ ...g, tiles: g.files.map((k) => byKey.get(k)).filter((x) => x !== undefined) }))
+      .filter((g) => g.tiles.length),
+  );
+  const order = $derived(blocks.flatMap((b) => b.tiles.map((x) => x.key)));
+
+  // Timeline: the span of the day, a histogram of shots, moments as bands.
+  const span = $derived.by(() => {
+    const times = session.files.map((f) => f.modified).filter((x): x is number => x !== null);
+    if (!times.length) return null;
+    const a = Math.min(...times);
+    const b = Math.max(...times);
+    return { a, b: Math.max(b, a + 60) };
+  });
+  const pct = (s: number) => (span ? ((s - span.a) / (span.b - span.a)) * 100 : 0);
+  const BINS = 120;
+  const bins = $derived.by(() => {
+    const out = new Array(BINS).fill(0);
+    if (!span) return out;
+    for (const f of session.files) {
+      if (f.modified === null) continue;
+      out[Math.min(BINS - 1, Math.floor(((f.modified - span.a) / (span.b - span.a)) * BINS))]++;
+    }
+    const max = Math.max(...out, 1);
+    return out.map((n) => n / max);
+  });
+  const COLORS = ['#4a8cff', '#b08ad9', '#5fb88a', '#e07a5f', '#d9b44a', '#5fc2c9', '#c9739b'];
+  const color = (m: string) => COLORS[session.model.moments.indexOf(m) % COLORS.length] ?? '#777';
+  const bands = $derived(
+    session.model.moments
+      .map((m) => {
+        const ts = session.files.filter((f) => !f.rawOf && f.moment === m && f.modified !== null).map((f) => f.modified!);
+        return ts.length ? { m, a: Math.min(...ts), b: Math.max(...ts), n: ts.length } : { m, a: 0, b: 0, n: 0 };
+      }),
+  );
+  const unassigned = $derived(tiles(session.files).filter((f) => !f.moment).length);
+  const ticks = $derived.by(() => {
+    if (!span) return [];
+    const hour = 3600;
+    const step = span.b - span.a > 8 * hour ? 2 * hour : span.b - span.a > 2 * hour ? hour : 15 * 60;
+    const out = [];
+    for (let s = Math.ceil(span.a / step) * step; s <= span.b; s += step) out.push(s);
+    return out;
+  });
+
+  const selRange = $derived.by(() => {
+    const ts = session.files.filter((f) => session.selected.has(f.key) && f.modified).map((f) => f.modified!);
+    return ts.length ? `${clock(Math.min(...ts))} → ${clock(Math.max(...ts))}` : '';
+  });
+
+  function pickBlock(b: (typeof blocks)[number]) {
+    session.selected = new Set(b.tiles.map((x) => x.key));
+    session.focus = b.tiles[0]?.key ?? null;
+  }
+
+  const blockMoment = (b: (typeof blocks)[number]) => {
+    const m = b.tiles[0]?.moment;
+    return m && b.tiles.every((x) => x.moment === m) ? m : null;
+  };
+
+  // Accept every suggested cut: each block not yet in a moment becomes one,
+  // named after its start time. Undo takes it all back.
+  async function acceptAll() {
+    for (const b of blocks) {
+      if (b.tiles.some((x) => !x.moment)) await addMoment(clock(b.start).replace(':', 'h'), b.tiles.filter((x) => !x.moment).map((x) => x.key));
+    }
+  }
+
+  async function createMoment(e: SubmitEvent) {
+    e.preventDefault();
+    if (!newMoment.trim()) return;
+    await addMoment(newMoment.trim(), session.selected);
+    newMoment = '';
+  }
+</script>
+
+<div class="layout">
+  <main class="panel center">
+    {#if span}
+      <section class="timeline">
+        <div class="head">
+          <h2 class="label">{t('moments.timeline')}</h2>
+          <span class="muted">{day(span.a)} · {clock(span.a)} – {clock(span.b)}</span>
+        </div>
+        <div class="bands">
+          {#each bands as b}
+            {#if b.n}
+              <div class="band" style:left="{pct(b.a)}%" style:width="max(4px, {pct(b.b) - pct(b.a)}%)" style:--c={color(b.m)}>{b.m}</div>
+            {/if}
+          {/each}
+        </div>
+        <div class="hist">
+          {#each bins as h}<div style:height="{h * 100}%"></div>{/each}
+          {#each blocks.slice(1) as b}<span class="cut" style:left="{pct(b.start)}%"></span>{/each}
+        </div>
+        <div class="ticks">
+          {#each ticks as s}<span style:left="{pct(s)}%">{clock(s)}</span>{/each}
+        </div>
+      </section>
+
+      <div class="cutbar">
+        <span class="dot"></span>
+        <span class="strong">{t('moments.cuts', { n: Math.max(0, blocks.length - 1) })}</span>
+        <label class="muted">
+          {t('moments.gap')}
+          <input type="range" min="2" max="90" step="1" bind:value={gap} />
+          <span class="num">{gap} min</span>
+        </label>
+        <span class="spacer"></span>
+        <button class="btn" onclick={acceptAll} disabled={!blocks.some((b) => b.tiles.some((x) => !x.moment))}>{t('moments.acceptAll')}</button>
+      </div>
+
+      <div class="groups">
+        {#each blocks as b (b.start)}
+          {@const m = blockMoment(b)}
+          <section class="group">
+            <button class="ghead" onclick={() => pickBlock(b)} title={t('moments.selectBlock')}>
+              <span class="gdot" style:background={m ? color(m) : '#555'}></span>
+              <h3>{m ?? t('moments.unassigned')}</h3>
+              <span class="muted">{clock(b.start)} – {clock(b.end)} · {t('summary.items', { n: b.tiles.length })}</span>
+            </button>
+            <div class="strip">
+              {#each b.tiles as tile (tile.key)}
+                <Tile {tile} label={clock(tile.modified)} onpick={(e) => select(tile.key, e, order)} />
+              {/each}
+            </div>
+          </section>
+        {/each}
+      </div>
+    {:else}
+      <p class="muted empty">{t('card.select')}</p>
+    {/if}
+    <SelectionBar extra={selRange} />
+  </main>
+
+  <aside class="panel right">
+    <h2 class="label">{t('nav.moments')}</h2>
+    <div class="list">
+      {#each bands as b}
+        <div
+          class="mrow"
+          role="listitem"
+          ondragover={(e) => e.preventDefault()}
+          ondrop={(e) => {
+            e.preventDefault();
+            assign(session.selected, b.m);
+          }}
+        >
+          <span class="gdot" style:background={color(b.m)}></span>
+          <span class="mname">{b.m}</span>
+          <span class="muted">{b.n}</span>
+        </div>
+      {/each}
+    </div>
+    <form onsubmit={createMoment}>
+      <input class="field" placeholder={t('moment.add')} bind:value={newMoment} />
+      <button class="btn">+</button>
+    </form>
+    <div class="sep"></div>
+    <div class="mrow"><span class="mname muted">{t('moments.unassigned')}</span><span class="muted">{unassigned}</span></div>
+    <p class="tip">{t('moments.tip')}</p>
+  </aside>
+</div>
+
+<style>
+  .layout { flex: 1; min-height: 0; display: flex; gap: var(--gap); padding: 0 var(--gap) var(--gap); }
+  .center { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .right { width: 260px; flex-shrink: 0; padding: 14px; display: flex; flex-direction: column; gap: 10px; overflow: auto; }
+  .empty { flex: 1; display: grid; place-items: center; margin: 0; }
+  .timeline { padding: 14px 18px 8px; border-bottom: 1px solid var(--line); }
+  .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+  .bands { position: relative; height: 22px; margin-bottom: 4px; }
+  .band {
+    position: absolute; top: 0; height: 20px; border-radius: 5px; padding: 0 6px; overflow: hidden;
+    background: color-mix(in srgb, var(--c) 25%, transparent); border: 1px solid var(--c);
+    font-size: 11px; line-height: 18px; color: #eee; white-space: nowrap; text-overflow: ellipsis;
+  }
+  .hist { position: relative; height: 56px; display: flex; align-items: flex-end; gap: 1px; background: #1c1c1c; border-radius: 6px; padding: 0 2px; }
+  .hist div { flex: 1; background: #4a6aa8; border-radius: 1px 1px 0 0; min-height: 0; }
+  .cut { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: #e0a050; border-radius: 1px; }
+  .ticks { position: relative; height: 16px; margin-top: 4px; }
+  .ticks span { position: absolute; transform: translateX(-50%); font-size: 10px; color: var(--text-muted); }
+  .cutbar { display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-bottom: 1px solid var(--line); }
+  .cutbar label { display: flex; align-items: center; gap: 8px; }
+  .cutbar input { width: 120px; accent-color: #e0a050; }
+  .num { width: 46px; font-variant-numeric: tabular-nums; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #e0a050; }
+  .strong { color: var(--text-strong); font-weight: 600; }
+  .spacer { flex: 1; }
+  .groups { flex: 1; overflow: auto; padding: 6px 18px 18px; }
+  .group { margin-top: 14px; }
+  .ghead { display: flex; align-items: baseline; gap: 10px; border: none; background: none; padding: 4px 0 8px; text-align: left; }
+  .ghead h3 { margin: 0; font-size: 13px; color: var(--text-strong); }
+  .ghead:hover h3 { color: var(--accent-text); }
+  .gdot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; align-self: center; }
+  .strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px 8px; }
+  .list { display: flex; flex-direction: column; gap: 2px; }
+  .mrow { display: flex; align-items: center; gap: 8px; padding: 6px 6px; border-radius: 7px; }
+  .mrow:hover { background: #2a2a2a; }
+  .mname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  form { display: flex; gap: 6px; }
+  .sep { height: 1px; background: var(--line); margin: 4px 0; }
+  .tip { margin: 0; font-size: 11px; color: var(--text-muted); }
+</style>

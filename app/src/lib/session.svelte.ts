@@ -1,0 +1,94 @@
+// What the interface shows, refreshed from the engine after every action.
+// Selection and focus are view state; everything else comes from the engine.
+import { run, type MediaFile, type Plan, type ScanResult, type StructureState } from './engine';
+
+export const session = $state({
+  scan: null as ScanResult | null,
+  model: { structure: { folders: [] }, moments: [], counts: {}, canUndo: false, canRedo: false } as StructureState,
+  files: [] as MediaFile[],
+  plan: null as Plan | null,
+  project: '',
+  work: '',
+  backup: '',
+  /** Selected files (keys). */
+  selected: new Set<string>(),
+  /** File shown in the viewer. */
+  focus: null as string | null,
+});
+
+export async function refresh() {
+  const s = session;
+  if (!s.scan) return;
+  const [files, plan] = await Promise.all([
+    run<MediaFile[]>('files.list'),
+    run<Plan>('copy.plan', { project: s.project }),
+  ]);
+  s.files = files;
+  s.plan = plan;
+}
+
+async function structureCommand(name: string, args: unknown = null) {
+  session.model = await run<StructureState>(name, args);
+  await refresh();
+}
+
+export const apply = (op: Record<string, unknown>) => structureCommand('structure.apply', op);
+export const undo = () => structureCommand('structure.undo');
+export const redo = () => structureCommand('structure.redo');
+export const clear = () => structureCommand('structure.clear');
+export const loadStructure = () => structureCommand('structure.get');
+
+export async function setScan(scan: ScanResult) {
+  session.scan = scan;
+  session.project = scan.project;
+  session.selected = new Set();
+  session.focus = null;
+  await loadStructure();
+  session.focus = session.files.find((f) => !f.rawOf)?.key ?? null;
+}
+
+/** Click, ⌘-click and ⇧-click selection over an ordered list of keys. */
+export function select(key: string, e: MouseEvent, order: string[]) {
+  const sel = new Set(session.selected);
+  if (e.shiftKey && session.focus) {
+    const a = order.indexOf(session.focus);
+    const b = order.indexOf(key);
+    const [lo, hi] = a < b ? [a, b] : [b, a];
+    for (const k of order.slice(lo, hi + 1)) sel.add(k);
+  } else if (e.metaKey || e.ctrlKey) {
+    if (sel.has(key)) sel.delete(key);
+    else sel.add(key);
+  } else {
+    sel.clear();
+    sel.add(key);
+  }
+  session.selected = sel;
+  session.focus = key;
+}
+
+export const selectedKeys = () => [...session.selected];
+
+/** Keys plus the JPEG twin of each RAW (one shot, one tile). */
+export function withPairs(keys: Iterable<string>): string[] {
+  const set = new Set(keys);
+  for (const f of session.files) if (f.rawOf && set.has(f.rawOf)) set.add(f.key);
+  return [...set];
+}
+
+export const include = (keys: Iterable<string>, on: boolean) =>
+  apply({ op: 'include', files: withPairs(keys), include: on });
+
+export const assign = (keys: Iterable<string>, moment: string | null) =>
+  apply({ op: 'assign', files: withPairs(keys), moment });
+
+export const addMoment = (name: string, keys: Iterable<string> = []) =>
+  apply({ op: 'addMoment', name, files: withPairs(keys) });
+
+/** One tile per shot: a JPEG whose RAW is on the card is shown with it. */
+export function tiles(files: typeof session.files) {
+  const twins = new Set(files.filter((f) => f.rawOf).map((f) => f.rawOf));
+  return files
+    .filter((f) => !f.rawOf)
+    .map((f) => ({ ...f, badge: twins.has(f.key) ? `${f.ext}+JPG` : f.ext }));
+}
+export type Tile = ReturnType<typeof tiles>[number];

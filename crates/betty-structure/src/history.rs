@@ -16,7 +16,13 @@ pub enum Op {
     SetRule { id: FolderId, rule: Rule },
     Remove { id: FolderId },
     Move { id: FolderId, parent: Option<FolderId> },
-    /// Start over from an empty structure.
+    /// Create a moment (its folders), optionally putting files in it.
+    AddMoment { name: String, #[serde(default)] files: Vec<crate::FileKey> },
+    /// Put files in a moment (`None`: take them out).
+    Assign { files: Vec<crate::FileKey>, moment: Option<String> },
+    /// Keep files in the copy or leave them out.
+    Include { files: Vec<crate::FileKey>, include: bool },
+    /// Start over: no folders, no moments, every file included.
     Clear,
     /// Replace everything with a preset.
     Load { structure: Structure },
@@ -55,12 +61,27 @@ impl Editor {
             Op::SetRule { id, rule } => next.set_rule(id, rule).map(|_| None)?,
             Op::Remove { id } => next.remove(id).map(|_| None)?,
             Op::Move { id, parent } => next.move_to(id, parent).map(|_| None)?,
+            Op::AddMoment { name, files } => {
+                next.add_moment(&name)?;
+                if !files.is_empty() {
+                    next.assign(&files, Some(&name))?;
+                }
+                None
+            }
+            Op::Assign { files, moment } => next.assign(&files, moment.as_deref()).map(|_| None)?,
+            Op::Include { files, include } => {
+                next.include(&files, include);
+                None
+            }
             Op::Clear => {
                 next = Structure::new();
                 None
             }
             Op::Load { structure } => {
+                let (moments, excluded) = (std::mem::take(&mut next.moments), std::mem::take(&mut next.excluded));
                 next = structure;
+                next.moments = moments;
+                next.excluded = excluded;
                 next.reindex();
                 None
             }
@@ -121,6 +142,28 @@ mod tests {
         assert!(!e.can_undo());
         e.apply(Op::Clear).unwrap(); // no change: nothing recorded
         assert!(!e.can_undo());
+    }
+
+    #[test]
+    fn moments_go_under_each_type_folder() {
+        use crate::{Filter, Rule};
+        use betty_media::MediaKind;
+        let mut e = Editor::default();
+        e.apply(Op::Add { name: "Photo".into(), parent: None, rule: Rule::Match(Filter::Kind { kind: MediaKind::Photo }) }).unwrap();
+        e.apply(Op::Add { name: "Video".into(), parent: None, rule: Rule::Match(Filter::Kind { kind: MediaKind::Video }) }).unwrap();
+        e.apply(Op::AddMoment { name: "Ceremony".into(), files: vec!["A.MOV".into()] }).unwrap();
+        let s = e.structure();
+        assert_eq!(s.folders.len(), 4);
+        assert_eq!(s.moments["A.MOV"], "Ceremony");
+        assert_eq!(s.moment_names(), vec!["Ceremony"]);
+        // Renaming a moment folder renames the moment only once no folder keeps the old name.
+        let ids: Vec<_> = s.folders.iter().filter(|f| f.name == "Ceremony").map(|f| f.id).collect();
+        e.apply(Op::Rename { id: ids[0], name: "Church".into() }).unwrap();
+        assert_eq!(e.structure().moments["A.MOV"], "Ceremony");
+        e.apply(Op::Rename { id: ids[1], name: "Church".into() }).unwrap();
+        assert_eq!(e.structure().moments["A.MOV"], "Church");
+        e.apply(Op::Clear).unwrap();
+        assert!(e.structure().moments.is_empty());
     }
 
     #[test]

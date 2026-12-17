@@ -2,9 +2,10 @@
   import { open } from '@tauri-apps/plugin-dialog';
   import { onDestroy } from 'svelte';
   import { run, type Volume, type ScanResult } from '../lib/engine';
+  import { session, setScan } from '../lib/session.svelte';
   import { t, type Key } from '../lib/i18n.svelte';
 
-  let { scan = $bindable<ScanResult | null>(null) }: { scan?: ScanResult | null } = $props();
+  const scan = $derived(session.scan);
 
   let volumes = $state<Volume[]>([]);
   let searched = $state(false);
@@ -38,7 +39,7 @@
   async function pick(v: Volume) {
     busy = true;
     try {
-      scan = await run<ScanResult>('card.scan', { path: v.path });
+      await setScan(await run<ScanResult>('card.scan', { path: v.path }));
     } finally {
       busy = false;
     }

@@ -43,6 +43,8 @@ pub struct Job {
     pub dests: Vec<PathBuf>,
     /// Folder under each destination that holds the journal and the report.
     pub project: PathBuf,
+    /// Folders to create even when empty (Export, Edit…), relative to each destination.
+    pub dirs: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -116,6 +118,9 @@ pub fn run(job: &Job, cancel: &AtomicBool, mut on_progress: impl FnMut(&Progress
     let mut journals = Vec::new();
     for d in &job.dests {
         journals.push(Journal::open(&d.join(&job.project))?);
+        for dir in &job.dirs {
+            fs::create_dir_all(d.join(dir))?;
+        }
     }
     let mut rows = Vec::with_capacity(job.items.len());
     let mut buf = vec![0u8; CHUNK];

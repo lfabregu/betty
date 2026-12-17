@@ -1,0 +1,12 @@
+[package]
+name = "betty-thumbs"
+description = "Thumbnails: JPEG and RAW previews decoded in Rust, video frames from the system"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+betty-media.workspace = true
+jpeg-decoder = { version = "0.3", default-features = false }
+jpeg-encoder = "0.7"
+kamadak-exif = "0.6"

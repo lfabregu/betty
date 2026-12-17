@@ -1,0 +1,75 @@
+<script lang="ts">
+  import { session, include, assign, addMoment } from '../lib/session.svelte';
+  import { t } from '../lib/i18n.svelte';
+
+  let { extra = '' }: { extra?: string } = $props();
+
+  const sel = $derived(session.files.filter((f) => session.selected.has(f.key)));
+  const allExcluded = $derived(sel.length > 0 && sel.every((f) => f.excluded));
+  let target = $state('');
+  let naming = $state(false);
+  let newName = $state('');
+
+  async function move() {
+    if (target === '__new') {
+      naming = true;
+      return;
+    }
+    if (target) await assign(session.selected, target);
+  }
+
+  async function create(e: SubmitEvent) {
+    e.preventDefault();
+    if (!newName.trim()) return;
+    await addMoment(newName.trim(), session.selected);
+    target = newName.trim();
+    newName = '';
+    naming = false;
+  }
+</script>
+
+{#if session.selected.size}
+  <div class="bar">
+    <span class="strong">{t('sel.count', { n: session.selected.size })}</span>
+    {#if extra}<span class="muted">{extra}</span>{/if}
+    <span class="spacer"></span>
+    <button class="btn" onclick={() => include(session.selected, allExcluded)}>
+      {allExcluded ? t('sel.include') : t('sel.exclude')}
+    </button>
+    {#if naming}
+      <form onsubmit={create}>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input class="field" autofocus placeholder={t('moment.name')} bind:value={newName} onkeydown={(e) => e.key === 'Escape' && (naming = false)} />
+        <button class="btn-small primary">{t('action.ok')}</button>
+      </form>
+    {:else}
+      <label class="move">
+        {t('sel.moveTo')}
+        <select class="field" bind:value={target}>
+          <option value="" disabled>{t('sel.pick')}</option>
+          {#each session.model.moments as m}<option value={m}>{m}</option>{/each}
+          <option value="__new">{t('moment.new')}</option>
+        </select>
+      </label>
+      <button class="btn-small primary" disabled={!target} onclick={move}>{t('sel.assign')}</button>
+      {#if sel.some((f) => f.moment)}
+        <button class="btn" onclick={() => assign(session.selected, null)}>{t('sel.unassign')}</button>
+      {/if}
+    {/if}
+  </div>
+{/if}
+
+<style>
+  .bar {
+    display: flex; align-items: center; gap: 12px; padding: 10px 14px; flex-wrap: wrap;
+    background: var(--raised); border-top: 1px solid var(--line);
+  }
+  .strong { color: var(--text-strong); font-weight: 600; }
+  .spacer { flex: 1; }
+  .move { display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: var(--size-small); }
+  .move select { width: auto; min-width: 150px; padding: 5px 8px; }
+  form { display: flex; gap: 6px; }
+  form input { width: 180px; padding: 5px 8px; }
+  .btn-small { padding: 6px 14px; border-radius: var(--radius); border: none; }
+  .primary { background: var(--accent); color: #fff; font-weight: 600; }
+</style>

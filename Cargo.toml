@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*", "app/src-tauri"]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/lfabregu/betty"
@@ -17,8 +17,13 @@ betty-structure = { path = "crates/betty-structure" }
 betty-detect = { path = "crates/betty-detect" }
 betty-core = { path = "crates/betty-core" }
 betty-copy = { path = "crates/betty-copy" }
+betty-thumbs = { path = "crates/betty-thumbs" }
 
 [profile.release]
 lto = true
 codegen-units = 1
 strip = true
+
+# Dependencies (decoders, hashing) stay fast in debug builds.
+[profile.dev.package."*"]
+opt-level = 2

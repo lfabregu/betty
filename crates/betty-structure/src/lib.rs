@@ -9,12 +9,16 @@ mod history;
 mod route;
 
 pub use history::{Editor, Op};
-pub use route::{route, FileFacts, Orientation};
+pub use route::{route, route_in, FileFacts, Orientation};
 
 use betty_media::{MediaKind, PhotoFormat};
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub type FolderId = u32;
+
+/// A file, named by its path on the card (`DCIM/101_PANA/P1012771.RW2`).
+pub type FileKey = String;
 
 /// Which files a folder takes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -26,7 +30,9 @@ pub enum Rule {
     Match(Filter),
     /// Makes one sub-folder per value of a field (one per camera…).
     SplitBy(Field),
-    /// Filled by hand (moments, scenes, camera positions).
+    /// Filled by hand: takes the files put in a moment of the same name
+    /// (Ceremony, Party…). `Photo/Ceremony` and `Video/Ceremony` both take
+    /// the files of the moment "Ceremony".
     Manual,
 }
 
@@ -65,6 +71,12 @@ pub struct Structure {
     pub folders: Vec<Folder>,
     #[serde(default)]
     next_id: FolderId,
+    /// Moment of each file put in one by hand.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub moments: BTreeMap<FileKey, String>,
+    /// Files left out of the copy.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub excluded: BTreeSet<FileKey>,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq)]
@@ -112,8 +124,79 @@ impl Structure {
 
     pub fn rename(&mut self, id: FolderId, name: &str) -> Result<(), Error> {
         let name = clean_name(name)?;
-        self.get_mut(id)?.name = name;
+        let f = self.get_mut(id)?;
+        let old = std::mem::replace(&mut f.name, name.clone());
+        // Renaming a moment folder renames the moment, unless another
+        // folder still carries the old name.
+        if f.rule == Rule::Manual && !self.has_moment(&old) {
+            for m in self.moments.values_mut().filter(|m| **m == old) {
+                *m = name.clone();
+            }
+        }
         Ok(())
+    }
+
+    /// Moment names: the names of the manual folders, without duplicates.
+    pub fn moment_names(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for f in self.folders.iter().filter(|f| f.rule == Rule::Manual) {
+            if !out.iter().any(|n| n.eq_ignore_ascii_case(&f.name)) {
+                out.push(f.name.clone());
+            }
+        }
+        out
+    }
+
+    /// Adds a moment: one folder under each top-level type folder
+    /// (Photo/Ceremony, Video/Ceremony…), or one at the top if there is none.
+    pub fn add_moment(&mut self, name: &str) -> Result<(), Error> {
+        let name = clean_name(name)?;
+        let parents: Vec<FolderId> = self
+            .children(None)
+            .filter(|f| matches!(f.rule, Rule::Match(Filter::Kind { .. })))
+            .map(|f| f.id)
+            .collect();
+        if parents.is_empty() && !self.children(None).any(|f| f.rule == Rule::Manual && f.name.eq_ignore_ascii_case(&name)) {
+            self.add(&name, None, Rule::Manual)?;
+        }
+        for p in parents {
+            if !self.children(Some(p)).any(|f| f.rule == Rule::Manual && f.name.eq_ignore_ascii_case(&name)) {
+                self.add(&name, Some(p), Rule::Manual)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn has_moment(&self, name: &str) -> bool {
+        self.folders.iter().any(|f| f.rule == Rule::Manual && f.name.eq_ignore_ascii_case(name))
+    }
+
+    /// Puts files in a moment, or takes them out of any with `None`.
+    pub fn assign(&mut self, files: &[FileKey], moment: Option<&str>) -> Result<(), Error> {
+        match moment {
+            Some(m) => {
+                let m = clean_name(m)?;
+                for f in files {
+                    self.moments.insert(f.clone(), m.clone());
+                }
+            }
+            None => {
+                for f in files {
+                    self.moments.remove(f);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn include(&mut self, files: &[FileKey], include: bool) {
+        for f in files {
+            if include {
+                self.excluded.remove(f);
+            } else {
+                self.excluded.insert(f.clone());
+            }
+        }
     }
 
     pub fn set_rule(&mut self, id: FolderId, rule: Rule) -> Result<(), Error> {
@@ -126,6 +209,9 @@ impl Structure {
         self.get(id).ok_or(Error::NotFound(id))?;
         let doomed = self.subtree(id);
         self.folders.retain(|f| !doomed.contains(&f.id));
+        // Moments with no folder left are dropped.
+        let names = self.moment_names();
+        self.moments.retain(|_, m| names.iter().any(|n| n.eq_ignore_ascii_case(m)));
         Ok(())
     }
 
@@ -139,6 +225,27 @@ impl Structure {
         }
         self.get_mut(id)?.parent = parent;
         Ok(())
+    }
+
+    /// The folder and all its parents.
+    pub fn ancestors(&self, id: FolderId) -> Vec<FolderId> {
+        let mut out = Vec::new();
+        let mut cur = self.get(id);
+        while let Some(f) = cur {
+            out.push(f.id);
+            cur = f.parent.and_then(|p| self.get(p));
+        }
+        out
+    }
+
+    /// Every folder to create on disk, as paths. Folders under a
+    /// "one per value" rule are made by the files themselves.
+    pub fn dirs(&self) -> Vec<Vec<&str>> {
+        self.folders
+            .iter()
+            .filter(|f| !self.ancestors(f.id).iter().skip(1).any(|a| matches!(self.get(*a).map(|x| &x.rule), Some(Rule::SplitBy(_)))))
+            .map(|f| self.path(f.id))
+            .collect()
     }
 
     /// Folder path from the root, e.g. `["Video", "Ceremony", "Slow"]`.

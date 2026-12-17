@@ -22,7 +22,7 @@ fn card(root: &Path, files: &[(&str, usize)]) -> Vec<Item> {
 }
 
 fn job(items: Vec<Item>, dests: Vec<PathBuf>) -> Job {
-    Job { items, dests, project: PathBuf::from("Shoot") }
+    Job { items, dests, project: PathBuf::from("Shoot"), dirs: vec![PathBuf::from("Shoot/Export")] }
 }
 
 #[test]
@@ -41,6 +41,7 @@ fn copies_to_two_destinations_and_verifies() {
         assert_eq!(a, fs::read(base.join("card/DCIM/A.MOV")).unwrap());
         assert!(base.join(d).join("Shoot/Betty report.csv").exists());
         assert!(!base.join(d).join("Shoot/Video/A.MOV.betty-part").exists());
+        assert!(base.join(d).join("Shoot/Export").is_dir());
     }
 }
 
