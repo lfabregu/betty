@@ -6,6 +6,7 @@
 //! from a script, a test, or another interface.
 
 mod commands;
+mod derush;
 mod plan;
 mod presets;
 
@@ -41,6 +42,8 @@ pub struct Engine {
     /// Where the user's own presets are kept (one JSON file each).
     pub(crate) presets_dir: Option<std::path::PathBuf>,
     pub(crate) last: Option<plan::LastCopy>,
+    /// Set by "Add to dérush…": this card goes into an existing dérush.
+    pub(crate) add_to: Option<plan::AddTo>,
 }
 
 impl Engine {

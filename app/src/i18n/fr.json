@@ -191,5 +191,12 @@
   "quick.ejected": "Carte éjectée, tu peux la retirer.",
   "action.close": "Fermer",
   "quick.menu": "Menu rapide…",
-  "source.detected": "{name} détecté"
+  "source.detected": "{name} détecté",
+  "derush.add": "Ajouter à un dérush…",
+  "derush.pick": "Dossier du dérush où ajouter cette carte",
+  "derush.bad": "Ce n'est pas un dérush Betty",
+  "derush.into": "Ajout à {name}",
+  "derush.close": "Plutôt un nouveau dérush",
+  "derush.anchor": "Repère : ce rush est dans",
+  "derush.byOrder": "Trier par ordre"
 }

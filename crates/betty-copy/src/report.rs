@@ -1,6 +1,11 @@
 //! Copy report: a CSV next to the copied files, one line per file and destination.
 
-pub const FILE_NAME: &str = "Betty report.csv";
+/// `betty_report.csv`, then `betty_report_2.csv`… : one per copy, never
+/// overwritten (several cards can go into one dérush).
+pub fn is_report(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    (n.starts_with("betty_report") || n.starts_with("betty report")) && n.ends_with(".csv")
+}
 
 use crate::{Item, Report};
 use std::fs;
@@ -51,7 +56,10 @@ pub fn write(project: &Path, rows: &[Row], r: &Report) -> io::Result<PathBuf> {
         r.seconds,
         if r.cancelled { " · cancelled" } else { "" }
     );
-    let path = project.join(FILE_NAME);
+    let path = (1..)
+        .map(|n| project.join(if n == 1 { "betty_report.csv".to_string() } else { format!("betty_report_{n}.csv") }))
+        .find(|p| !p.exists())
+        .expect("a free name");
     fs::write(&path, out)?;
     Ok(path)
 }

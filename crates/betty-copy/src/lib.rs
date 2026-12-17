@@ -135,7 +135,13 @@ pub fn remove(dest: &Path, project: &Path) -> io::Result<usize> {
             n += 1;
         }
     }
-    let _ = fs::remove_file(dir.join(report::FILE_NAME));
+    if let Ok(entries) = fs::read_dir(&dir) {
+        for e in entries.flatten() {
+            if report::is_report(&e.file_name().to_string_lossy()) {
+                let _ = fs::remove_file(e.path());
+            }
+        }
+    }
     fs::remove_dir_all(dir.join(".betty"))?;
     remove_empty_dirs(&dir);
     Ok(n)

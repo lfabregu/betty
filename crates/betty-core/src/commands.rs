@@ -32,6 +32,9 @@ pub static COMMANDS: &[CommandInfo] = &[
     CommandInfo { name: "presets.import", summary: "Add a shared preset file to my presets: { path }", run: presets_import },
     CommandInfo { name: "presets.delete", summary: "Delete one of the user's presets: { id }", run: presets_delete },
     CommandInfo { name: "options.set", summary: "Sorting options: { byCamera, lang }", run: options_set },
+    CommandInfo { name: "derush.open", summary: "Add this card to an existing dérush: { path }", run: derush_open },
+    CommandInfo { name: "derush.anchor", summary: "Re-sort the card from one rush whose moment is known: { file, moment } (no file: by order)", run: derush_anchor },
+    CommandInfo { name: "derush.close", summary: "Back to a new dérush", run: derush_close },
     CommandInfo { name: "volume.eject", summary: "Eject a drive so it can be pulled out: { path }", run: eject },
     CommandInfo { name: "files.list", summary: "Photos, videos and audio of the card, with their folder", run: files },
     CommandInfo { name: "files.path", summary: "Full path of a file on the card: { key }", run: file_path },
@@ -80,6 +83,8 @@ fn scan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
     cams.dedup();
     out["cameras"] = json!(cams);
     e.scan = Some(s);
+    // Adding to a dérush: this card is sorted into its moments right away.
+    e.propose_moments()?;
     Ok(out)
 }
 
@@ -90,11 +95,43 @@ fn state(e: &Engine) -> Result<Value, CommandError> {
         "moments": s.moment_names(),
         "counts": e.ctx().map(|c| crate::plan::counts(&c)).unwrap_or_default(),
         "options": e.options,
+        "addTo": e.add_to.as_ref().map(|t| json!({ "name": t.name, "root": t.root, "moments": t.key.moments.len(), "cards": t.key.cards.len() })),
         // A preset with type folders decides what is copied: the switches step aside.
         "structureSorts": crate::plan::sorts(s),
         "canUndo": e.editor.can_undo(),
         "canRedo": e.editor.can_redo(),
     }))
+}
+
+fn derush_open(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
+    #[derive(serde::Deserialize)]
+    struct Args {
+        path: PathBuf,
+    }
+    let a: Args = serde_json::from_value(args)?;
+    e.open_derush(&a.path)?;
+    state(e)
+}
+
+fn derush_anchor(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
+    #[derive(serde::Deserialize)]
+    struct Args {
+        #[serde(default)]
+        file: Option<String>,
+        #[serde(default)]
+        moment: Option<String>,
+    }
+    let a: Args = serde_json::from_value(args)?;
+    match (&a.file, &a.moment) {
+        (Some(f), Some(m)) => e.sort_card(Some((f, m)))?,
+        _ => e.sort_card(None)?,
+    }
+    state(e)
+}
+
+fn derush_close(e: &mut Engine, _: Value) -> Result<Value, CommandError> {
+    e.add_to = None;
+    state(e)
 }
 
 fn eject(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
@@ -329,7 +366,7 @@ fn plan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
         Ok((f, r)) => (f.to_string_lossy().into_owned(), r),
         Err(_) => (String::new(), false),
     };
-    let last = e.last.as_ref().map(|l| json!({ "folder": l.folder, "done": l.done }));
+    let last = e.last.as_ref().map(|l| json!({ "folder": l.folder, "done": l.done, "added": l.added }));
     Ok(json!({ "project": project, "folder": folder, "resume": resume, "last": last, "count": files.len(), "unplaced": unplaced, "bytes": bytes, "files": files, "skipped": if a.other { 0 } else { scan.totals.other },
         "excluded": e.editor.structure().excluded.len() }))
 }
@@ -523,5 +560,59 @@ mod tests {
         e.run("options.set", json!({ "video": false })).unwrap();
         let r = e.run("copy.plan", json!({ "project": "" })).unwrap();
         assert_eq!(r["count"], 1);
+    }
+
+    #[test]
+    fn a_second_card_joins_the_first_dérush_by_its_moments() {
+        use std::time::{Duration, SystemTime};
+        let base = std::env::temp_dir().join(format!("betty-core-add-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        // Two blocks two hours apart; card 2's clock is a day off.
+        let card = |name: &str, t0: u64| {
+            let root = base.join(name);
+            for (i, dt) in [0u64, 60, 7200, 7260].iter().enumerate() {
+                let p = root.join(format!("DCIM/100/C{i}.MOV"));
+                std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+                std::fs::write(&p, format!("{name}{i}")).unwrap();
+                let f = std::fs::File::options().write(true).open(&p).unwrap();
+                f.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(t0 + dt)).unwrap();
+            }
+            root
+        };
+        let (c1, c2) = (card("cam1", 1_700_000_000), card("cam2", 1_700_090_000));
+        let work = base.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let mut e = Engine::new();
+        e.run("card.scan", json!({ "path": c1 })).unwrap();
+        e.run("structure.apply", json!({ "op": "addMoment", "name": "Ceremonie", "files": ["DCIM/100/C0.MOV", "DCIM/100/C1.MOV"] })).unwrap();
+        e.run("structure.apply", json!({ "op": "addMoment", "name": "Soiree", "files": ["DCIM/100/C2.MOV", "DCIM/100/C3.MOV"] })).unwrap();
+        let job = e.copy_job(json!({ "project": "Mariage", "dests": [work] })).unwrap();
+        assert!(betty_copy::run(&job, &std::sync::atomic::AtomicBool::new(false), |_| {}).unwrap().ok());
+        e.copy_finished(true);
+        let folder = work.join(&job.project);
+        assert!(folder.join(".betty/derush.json").exists());
+
+        // Card 2, added to that dérush: same moments, by order.
+        let mut e = Engine::new();
+        e.run("card.scan", json!({ "path": c2 })).unwrap();
+        let r = e.run("derush.open", json!({ "path": folder })).unwrap();
+        assert_eq!(r["addTo"]["moments"], 2);
+        let files = e.run("files.list", Value::Null).unwrap();
+        let moment = |k: &str| files.as_array().unwrap().iter().find(|f| f["key"] == k).unwrap()["moment"].clone();
+        assert_eq!(moment("DCIM/100/C1.MOV"), "Ceremonie");
+        assert_eq!(moment("DCIM/100/C3.MOV"), "Soiree");
+        // Or from one rush the user knows: C2 is at the ceremony.
+        e.run("derush.anchor", json!({ "file": "DCIM/100/C2.MOV", "moment": "Ceremonie" })).unwrap();
+        let files = e.run("files.list", Value::Null).unwrap();
+        let moment = |k: &str| files.as_array().unwrap().iter().find(|f| f["key"] == k).unwrap()["moment"].clone();
+        assert_eq!(moment("DCIM/100/C3.MOV"), "Ceremonie");
+        // The copy goes into the same folder, next to card 1, and is never "replaced".
+        let job = e.copy_job(json!({ "project": "", "dests": [] })).unwrap();
+        assert_eq!(job.project, std::path::PathBuf::from(folder.file_name().unwrap()));
+        assert!(e.copy_job(json!({ "project": "", "dests": [], "replace": true })).is_err());
+        assert!(betty_copy::run(&job, &std::sync::atomic::AtomicBool::new(false), |_| {}).unwrap().ok());
+        e.copy_finished(true);
+        assert_eq!(crate::derush::read(&folder).unwrap().cards.len(), 2);
+        assert!(folder.join("betty_report_2.csv").exists());
     }
 }

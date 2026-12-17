@@ -212,9 +212,20 @@ pub struct LastCopy {
     pub dests: Vec<PathBuf>,
     /// Finished and verified. If not, copying again resumes it.
     pub done: bool,
+    /// Added to an existing dérush: never deleted by "Replace".
+    pub added: bool,
 }
 
-/// `YYYY-MM-DD_HHhMM` at the time of the copy, then the name if any.
+/// "Add to dérush…": the folder this card goes into, and what it remembers.
+#[derive(Debug, Clone)]
+pub struct AddTo {
+    /// Drive or folder that holds the dérush.
+    pub root: PathBuf,
+    /// The dérush folder's name.
+    pub name: String,
+    pub key: crate::derush::Key,
+}
+
 /// `<name>_YYYY-MM-DD_HHhMM` at the time of the copy. Without a name, the
 /// camera goes first (`Panasonic_DC-S1M2_…`, `Multi_…` for several), so
 /// three cards copied one after the other are told apart at a glance.
@@ -248,6 +259,9 @@ impl Engine {
     /// is resumed in place.
     /// `routes` is the plan already worked out by the caller (not redone).
     pub(crate) fn copy_folder(&self, a: &PlanArgs, routes: &[(usize, PathBuf)]) -> Result<(PathBuf, bool), CommandError> {
+        if let Some(t) = &self.add_to {
+            return Ok((PathBuf::from(&t.name), false));
+        }
         if let Some(l) = &self.last {
             if !a.replace && !l.done && l.dests == a.dests && l.name == a.project.trim() {
                 return Ok((l.folder.clone(), true));
@@ -261,7 +275,17 @@ impl Engine {
     /// The copy job for the current card, structure and options. With
     /// `replace`, the last copy of this session is deleted first.
     pub fn copy_job(&mut self, args: serde_json::Value) -> Result<Job, CommandError> {
-        let a: PlanArgs = serde_json::from_value(args)?;
+        let mut a: PlanArgs = serde_json::from_value(args)?;
+        if let Some(t) = &self.add_to {
+            if a.replace {
+                return Err(CommandError::State("a dérush another card went into is never replaced"));
+            }
+            // The dérush's own drive, plus the backup if it holds the same dérush.
+            a.dests.retain(|d| d.join(&t.name).is_dir());
+            if !a.dests.contains(&t.root) && t.root.join(&t.name).is_dir() {
+                a.dests.insert(0, t.root.clone());
+            }
+        }
         if a.dests.is_empty() {
             return Err(CommandError::State("no destination"));
         }
@@ -285,7 +309,7 @@ impl Engine {
             })
             .collect();
         let dirs = s.dirs().into_iter().map(|d| project.join(d.iter().map(|x| snake(x)).collect::<PathBuf>())).collect();
-        self.last = Some(LastCopy { name: a.project.trim().to_string(), folder: project.clone(), dests: a.dests.clone(), done: false });
+        self.last = Some(LastCopy { name: a.project.trim().to_string(), folder: project.clone(), dests: a.dests.clone(), done: false, added: self.add_to.is_some() });
         Ok(Job { items, dests: a.dests, project, dirs })
     }
 
@@ -295,6 +319,70 @@ impl Engine {
         if let Some(l) = &mut self.last {
             l.done = ok;
         }
+        if ok {
+            self.write_key();
+        }
+    }
+
+    /// The dérush remembers its structure and moments, so another card can
+    /// be added to it later. Never fails a copy: the files are safe anyway.
+    fn write_key(&mut self) {
+        let (Some(l), Ok(c)) = (&self.last, self.ctx()) else { return };
+        let mut cams: Vec<&str> = c.cameras.iter().flatten().map(String::as_str).collect();
+        cams.sort_unstable();
+        cams.dedup();
+        let card = crate::derush::Card {
+            source: c.scan.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            camera: (!cams.is_empty()).then(|| cams.join(", ")),
+            copied: Local::now().format("%Y-%m-%d %H:%M").to_string(),
+        };
+        let mut written = None;
+        for d in &l.dests {
+            let folder = d.join(&l.folder);
+            let existing = crate::derush::read(&folder).ok();
+            let k = crate::derush::updated(existing, &c, card.clone());
+            let _ = crate::derush::write(&folder, &k);
+            written.get_or_insert(k);
+        }
+        if let (Some(t), Some(k)) = (&mut self.add_to, written) {
+            t.key = k;
+        }
+    }
+
+    /// "Add to dérush…": the structure of that dérush comes back, and the
+    /// card on screen is sorted into its moments (to check by hand).
+    pub(crate) fn open_derush(&mut self, folder: &std::path::Path) -> Result<(), CommandError> {
+        let key = crate::derush::read(folder).map_err(|_| CommandError::State("not a Betty dérush (no .betty/derush.json)"))?;
+        let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).ok_or(CommandError::State("bad folder"))?;
+        let root = folder.parent().map(PathBuf::from).ok_or(CommandError::State("bad folder"))?;
+        self.editor.apply(betty_structure::Op::Load { structure: key.structure.clone() })?;
+        self.add_to = Some(AddTo { root, name, key });
+        self.propose_moments()
+    }
+
+    /// Puts the card's blocks into the dérush's moments (undoable).
+    pub(crate) fn propose_moments(&mut self) -> Result<(), CommandError> {
+        self.sort_card(None)
+    }
+
+    /// Sorts the card into the dérush's moments, by order or from one rush
+    /// whose moment the user knows. Replaces what was proposed before.
+    pub(crate) fn sort_card(&mut self, anchor: Option<(&str, &str)>) -> Result<(), CommandError> {
+        let (Some(t), Ok(c)) = (&self.add_to, self.ctx()) else { return Ok(()) };
+        let at = match anchor {
+            Some((file, moment)) => {
+                let t = c.scan.files.iter().find(|f| key(f) == file).and_then(|f| f.modified).ok_or(CommandError::State("no time for this rush"))?;
+                Some((t, moment))
+            }
+            None => None,
+        };
+        let plan = crate::derush::proposal(&c, &t.key, at);
+        let all: Vec<String> = c.scan.files.iter().filter(|f| is_media(f)).map(key).collect();
+        self.editor.apply(betty_structure::Op::Assign { files: all, moment: None })?;
+        for (moment, files) in plan {
+            self.editor.apply(betty_structure::Op::Assign { files, moment: Some(moment) })?;
+        }
+        Ok(())
     }
 }
 

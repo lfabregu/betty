@@ -39,7 +39,7 @@ fn copies_to_two_destinations_and_verifies() {
     for d in ["work", "backup"] {
         let a = fs::read(base.join(d).join("Shoot/Video/A.MOV")).unwrap();
         assert_eq!(a, fs::read(base.join("card/DCIM/A.MOV")).unwrap());
-        assert!(base.join(d).join("Shoot/Betty report.csv").exists());
+        assert!(base.join(d).join("Shoot/betty_report.csv").exists());
         assert!(!base.join(d).join("Shoot/Video/A.MOV.betty-part").exists());
         assert!(base.join(d).join("Shoot/Export").is_dir());
     }

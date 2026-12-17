@@ -1,7 +1,7 @@
 <script lang="ts">
   import Toggle from './Toggle.svelte';
   import { run, type Folder, type Rule } from '../lib/engine';
-  import { session, apply, clear, assign, loadStructure } from '../lib/session.svelte';
+  import { session, apply, clear, assign, loadStructure, openDerush, closeDerush } from '../lib/session.svelte';
   import { t, i18n, type Key } from '../lib/i18n.svelte';
   import { open as openFile, save as saveFile } from '@tauri-apps/plugin-dialog';
   import Dropdown from './Dropdown.svelte';
@@ -39,6 +39,17 @@
   }
 
   let note = $state('');
+  const addTo = $derived(session.model.addTo ?? null);
+  async function pickDerush() {
+    const path = await openFile({ directory: true, title: t('derush.pick') });
+    if (typeof path !== 'string') return;
+    try {
+      await openDerush(path);
+    } catch {
+      flash(t('derush.bad'));
+    }
+  }
+
   const flash = (text: string) => {
     note = text;
     setTimeout(() => note === text && (note = ''), 3000);
@@ -157,8 +168,18 @@
 <div class="top">
   <label>
     <span class="label">{t('project')}</span>
-    <input class="field" bind:value={session.project} placeholder={t('project.placeholder')} spellcheck="false" />
+    {#if addTo}
+      <div class="addto">
+        <span class="strong" title={`${addTo.root}/${addTo.name}`}>{t('derush.into', { name: addTo.name })}</span>
+        <button class="x" title={t('derush.close')} onclick={closeDerush}>×</button>
+      </div>
+    {:else}
+      <input class="field" bind:value={session.project} placeholder={t('project.placeholder')} spellcheck="false" />
+    {/if}
   </label>
+  {#if !addTo}
+    <button class="link" onclick={pickDerush}>{t('derush.add')}</button>
+  {/if}
   <Toggle bind:checked={session.byCamera} label={t('option.byCamera')} />
   <div class="row">
     <label class="grow">
@@ -327,4 +348,12 @@
   .legend .auto { background: #4a6aa8; }
   .legend .manual { background: #8a6aad; }
   .legend .fixed { background: #555; }
+  .addto {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px;
+    border-radius: var(--radius); background: var(--accent-soft); color: var(--accent-text); font-size: 12px;
+  }
+  .addto .strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .addto .x { background: none; border: none; color: var(--accent-text); font-size: 15px; line-height: 1; padding: 0 2px; }
+  .link { align-self: flex-start; background: none; border: none; padding: 0; color: var(--accent-text); font-size: var(--size-small); }
+  .link:hover { text-decoration: underline; }
 </style>

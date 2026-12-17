@@ -43,7 +43,7 @@
   });
 
   const dests = $derived([session.work, session.backup].filter(Boolean));
-  const canCopy = $derived(!!session.scan && !!session.work && !!session.plan?.folder && !!session.plan?.count && !copy.running);
+  const canCopy = $derived(!!session.scan && (!!session.work || !!session.model.addTo) && !!session.plan?.folder && !!session.plan?.count && !copy.running);
 
   async function start(replace = false) {
     tab = 'copy';
@@ -103,7 +103,7 @@
         {#if dests.length}<span class="muted">{t(dests.length > 1 ? 'copy.twoDest' : 'copy.oneDest')} · xxHash64</span>{/if}
       {/if}
       <span class="spacer"></span>
-      {#if session.scan && !session.work}<span class="muted">{t('dest.needed')}</span>{/if}
+      {#if session.scan && !session.work && !session.model.addTo}<span class="muted">{t('dest.needed')}</span>{/if}
       {#if copy.running}
         <button class="btn" onclick={() => (tab = 'copy')}>{t('copy.copying')} {copy.progress ? Math.round((copy.progress.workDone / copy.progress.workTotal) * 100) : 0} %</button>
       {:else}

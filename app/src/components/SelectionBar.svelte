@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { session, include, assign, addMoment } from '../lib/session.svelte';
+  import { session, include, assign, addMoment, anchor } from '../lib/session.svelte';
   import { t } from '../lib/i18n.svelte';
   import Dropdown from './Dropdown.svelte';
 
@@ -30,6 +30,22 @@
     <span class="strong">{t('sel.count', { n: session.selected.size })}</span>
     {#if extra}<span class="muted">{extra}</span>{/if}
     <span class="spacer"></span>
+    {#if session.model.addTo && sel.length === 1 && session.model.moments.length}
+      <div class="move">
+        {t('derush.anchor')}
+        <div class="pick">
+          <Dropdown
+            value=""
+            placeholder={t('sel.pick')}
+            options={[
+              ...session.model.moments.map((m) => ({ value: m, label: m })),
+              { value: '__order', label: t('derush.byOrder'), action: true },
+            ]}
+            onchange={(v) => (v === '__order' ? anchor(null, null) : anchor(sel[0].key, v))}
+          />
+        </div>
+      </div>
+    {/if}
     <button class="btn" onclick={() => include(session.selected, allExcluded)}>
       {allExcluded ? t('sel.include') : t('sel.exclude')}
     </button>

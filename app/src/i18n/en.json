@@ -191,5 +191,12 @@
   "quick.ejected": "Card ejected, you can pull it out.",
   "action.close": "Close",
   "quick.menu": "Quick menu…",
-  "source.detected": "{name} detected"
+  "source.detected": "{name} detected",
+  "derush.add": "Add to a dérush…",
+  "derush.pick": "Dérush folder to add this card to",
+  "derush.bad": "Not a Betty dérush",
+  "derush.into": "Adding to {name}",
+  "derush.close": "New dérush instead",
+  "derush.anchor": "Landmark: this rush is in",
+  "derush.byOrder": "Sort by order"
 }

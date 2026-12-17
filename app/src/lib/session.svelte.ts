@@ -47,6 +47,11 @@ export const undo = () => structureCommand('structure.undo');
 export const redo = () => structureCommand('structure.redo');
 export const clear = () => structureCommand('structure.clear');
 export const loadStructure = () => structureCommand('structure.get');
+/** "Add to dérush…": this card goes into an existing dérush. */
+export const openDerush = (path: string) => structureCommand('derush.open', { path });
+export const closeDerush = () => structureCommand('derush.close');
+/** Re-sort the card from one rush whose moment is known (none: by order). */
+export const anchor = (file: string | null, moment: string | null) => structureCommand('derush.anchor', { file, moment });
 
 export async function setScan(scan: ScanResult) {
   session.scan = scan;

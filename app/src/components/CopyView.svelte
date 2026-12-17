@@ -131,7 +131,7 @@
       <button class="btn-primary" disabled={!canCopy} onclick={() => onstart()}>
         {plan?.resume ? t('copy.resume') : r ? t('copy.again') : t('action.startCopy')}
       </button>
-      {#if plan?.last}
+      {#if plan?.last && !plan.last.added && !session.model.addTo}
         <ReplaceLast folder={plan.last.folder} disabled={!canCopy} onreplace={() => onstart(true)} />
       {/if}
     {/if}
