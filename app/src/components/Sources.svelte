@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { open } from '@tauri-apps/plugin-dialog';
+  import { onDestroy } from 'svelte';
   import { run, type Volume, type ScanResult } from '../lib/engine';
   import { t, type Key } from '../lib/i18n.svelte';
 
@@ -8,12 +10,30 @@
   let searched = $state(false);
   let busy = $state(false);
 
+  /** Lists volumes. A single card is picked on its own, unless one is already chosen. */
   async function detect() {
+    const before = new Set(volumes.map((v) => v.path));
     volumes = await run<Volume[]>('volumes.list');
+    const firstRun = !searched;
     searched = true;
     const cards = volumes.filter((v) => v.card);
-    if (cards.length === 1) await pick(cards[0]);
+    const inserted = cards.filter((v) => !before.has(v.path));
+    if (!firstRun && inserted.length === 1) await pick(inserted[0]);
+    else if (!scan && cards.length === 1) await pick(cards[0]);
   }
+
+  /** Any drive or folder: a card with an odd name, or a card already copied to disk. */
+  async function chooseManually() {
+    const path = await open({ directory: true, title: t('source.choose') });
+    if (typeof path !== 'string') return;
+    const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+    if (!volumes.some((v) => v.path === path)) volumes = [...volumes, { path, name, card: null }];
+    await pick({ path, name, card: null });
+  }
+
+  // Watch for cards being inserted while Betty is open.
+  const timer = setInterval(detect, 2000);
+  onDestroy(() => clearInterval(timer));
 
   async function pick(v: Volume) {
     busy = true;
@@ -43,6 +63,7 @@
       <span class="name">{v.name}</span>
       <span class="muted">{t(`card.kind.${v.card ?? 'unknown'}` as Key)}</span>
       {#if selected && scan}
+        {#if !v.card && scan.card}<span class="muted">{t(`card.kind.${scan.card}` as Key)}</span>{/if}
         <span class="chips">
           {#if scan.totals.photos}<span>{t('count.photos', { n: scan.totals.photos })}</span>{/if}
           {#if scan.totals.videos}<span>{t('count.videos', { n: scan.totals.videos })}</span>{/if}
@@ -52,6 +73,8 @@
       {/if}
     </button>
   {/each}
+
+  <button class="btn manual" onclick={chooseManually}>{t('source.choose')}</button>
 </section>
 
 <style>
@@ -67,4 +90,5 @@
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .chips span { padding: 3px 8px; border-radius: 6px; background: var(--raised-2); font-size: var(--size-small); }
   .ro { color: var(--ok); font-size: var(--size-small); }
+  .manual { font-size: var(--size-small); color: var(--text-muted); border-style: dashed; }
 </style>

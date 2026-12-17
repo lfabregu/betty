@@ -17,6 +17,7 @@ async fn run(engine: tauri::State<'_, Mutex<Engine>>, name: String, args: Value)
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(Mutex::new(Engine::new()))
         .invoke_handler(tauri::generate_handler![run])
         .run(tauri::generate_context!())

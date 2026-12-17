@@ -34,5 +34,7 @@
   "card.kind.fujifilm": "Fujifilm",
   "card.kind.camera": "Carte d'appareil",
   "card.kind.audio": "Enregistreur audio",
-  "card.kind.unknown": "Disque"
+  "card.kind.unknown": "Disque",
+  "source.choose": "Choisir un disque ou un dossier…",
+  "summary.files.one": "{n} fichier · {size}"
 }

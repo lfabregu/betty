@@ -231,6 +231,20 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
+    /// Layout of a real LUMIX S1 II card (fixtures/lumix-s1m2/card.txt).
+    #[test]
+    fn real_lumix_s1m2_layout() {
+        let list = include_str!("../../../fixtures/lumix-s1m2/card.txt");
+        let paths: Vec<&str> = list.lines().filter(|l| !l.starts_with('#') && !l.is_empty()).collect();
+        let root = fake_card(&paths);
+        assert_eq!(card_kind(&root), Some(CardKind::Panasonic));
+        let s = scan(&root).unwrap();
+        assert_eq!(s.totals.photos, 212); // 106 RW2 + 106 JPG
+        assert_eq!(s.totals.videos, 3);
+        assert_eq!(s.totals.other, 7); // PRIVATE/PANA_GRP camera files
+        fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn audio_recorder() {
         let root = fake_card(&["250614/250614_001.WAV", "250614/250614_002.WAV", "SETTINGS.SET"]);
