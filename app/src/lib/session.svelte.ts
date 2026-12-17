@@ -55,6 +55,12 @@ export async function setScan(scan: ScanResult) {
   session.focus = session.files.find((f) => !f.rawOf)?.key ?? null;
 }
 
+/** Opens a drive or folder as the source (also from the menu bar icon). */
+export async function openSource(path: string) {
+  if (session.scan?.root === path) return;
+  await setScan(await run<ScanResult>('card.scan', { path }));
+}
+
 /** Click, ⌘-click and ⇧-click selection over an ordered list of keys. */
 export function select(key: string, e: MouseEvent, order: string[]) {
   const sel = new Set(session.selected);

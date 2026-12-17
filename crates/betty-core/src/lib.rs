@@ -53,6 +53,11 @@ impl Engine {
         Self { presets_dir: Some(dir), ..Self::default() }
     }
 
+    /// Language of the interface, as last sent with `options.set`.
+    pub fn lang(&self) -> &str {
+        &self.options.lang
+    }
+
     /// Runs a command by name.
     pub fn run(&mut self, name: &str, args: Value) -> Result<Value, CommandError> {
         let cmd = COMMANDS

@@ -108,6 +108,7 @@ fn candidates() -> Vec<PathBuf> {
         .map(|l| format!("{}:", l as char))
         .filter(|d| *d != system)
         .map(|d| PathBuf::from(format!("{d}\\")))
+        .filter(|p| p.exists())
         .collect()
 }
 

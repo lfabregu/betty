@@ -1,0 +1,129 @@
+// Betty in the menu bar (the notification area on Windows). The icon turns
+// green while an external drive is plugged in; its menu lists the drives
+// by name and opens one in Betty. Drives are never opened from here: only
+// their names are read, as in the Sources list.
+
+use betty_core::Engine;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::Duration;
+use tauri::image::Image;
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{TrayIcon, TrayIconBuilder};
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_autostart::ManagerExt;
+
+const IDLE: &[u8] = include_bytes!("../icons/tray/idle.png");
+const ACTIVE: &[u8] = include_bytes!("../icons/tray/active.png");
+
+/// What the menu shows; rebuilt only when it changes.
+#[derive(PartialEq, Clone, Default)]
+struct Seen {
+    drives: Vec<PathBuf>,
+    lang: String,
+    login: bool,
+}
+
+fn text(lang: &str, key: &str) -> &'static str {
+    let fr = lang == "fr";
+    match key {
+        "none" => if fr { "Aucun support branché" } else { "No drive plugged in" },
+        "drives" => if fr { "Ouvrir dans Betty" } else { "Open in Betty" },
+        "open" => if fr { "Afficher Betty" } else { "Show Betty" },
+        "login" => if fr { "Lancer à l'ouverture de session" } else { "Open at login" },
+        _ => if fr { "Quitter Betty" } else { "Quit Betty" },
+    }
+}
+
+fn name(p: &std::path::Path) -> String {
+    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.to_string_lossy().into_owned())
+}
+
+fn menu(app: &AppHandle, s: &Seen) -> tauri::Result<Menu<tauri::Wry>> {
+    let m = Menu::new(app)?;
+    if s.drives.is_empty() {
+        m.append(&MenuItem::with_id(app, "none", text(&s.lang, "none"), false, None::<&str>)?)?;
+    } else {
+        m.append(&MenuItem::with_id(app, "drives", text(&s.lang, "drives"), false, None::<&str>)?)?;
+        for d in &s.drives {
+            let id = format!("drive:{}", d.to_string_lossy());
+            m.append(&MenuItem::with_id(app, id, format!("   {}", name(d)), true, None::<&str>)?)?;
+        }
+    }
+    m.append(&PredefinedMenuItem::separator(app)?)?;
+    m.append(&MenuItem::with_id(app, "open", text(&s.lang, "open"), true, None::<&str>)?)?;
+    m.append(&CheckMenuItem::with_id(app, "login", text(&s.lang, "login"), true, s.login, None::<&str>)?)?;
+    m.append(&PredefinedMenuItem::separator(app)?)?;
+    m.append(&MenuItem::with_id(app, "quit", text(&s.lang, "quit"), true, None::<&str>)?)?;
+    Ok(m)
+}
+
+pub fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+fn update(tray: &TrayIcon, app: &AppHandle, s: &Seen) {
+    let active = !s.drives.is_empty();
+    let icon = Image::from_bytes(if active { ACTIVE } else { IDLE });
+    if let Ok(icon) = icon {
+        // The idle icon follows the menu bar (black or white); green stays green.
+        let _ = if active { tray.set_icon(Some(icon)) } else { tray.set_icon_templated(Some(icon)) };
+    }
+    if let Ok(m) = menu(app, s) {
+        let _ = tray.set_menu(Some(m));
+    }
+}
+
+fn seen(app: &AppHandle) -> Seen {
+    let lang = app.state::<Mutex<Engine>>().lock().map(|e| e.lang().to_string()).unwrap_or_default();
+    let drives = betty_detect::mounted().into_iter().filter(|p| !name(p).starts_with("Install ")).collect();
+    Seen { drives, lang, login: app.autolaunch().is_enabled().unwrap_or(false) }
+}
+
+pub fn start(app: &AppHandle) -> tauri::Result<()> {
+    let first = seen(app);
+    let tray = TrayIconBuilder::with_id("betty")
+        .icon_templated(Image::from_bytes(IDLE)?)
+        .tooltip("Betty")
+        .menu(&menu(app, &first)?)
+        .show_menu_on_left_click(true)
+        .on_menu_event(|app, event| {
+            let id = event.id().as_ref();
+            match id {
+                "open" => show_main(app),
+                "quit" => app.exit(0),
+                "login" => {
+                    let auto = app.autolaunch();
+                    let _ = if auto.is_enabled().unwrap_or(false) { auto.disable() } else { auto.enable() };
+                }
+                _ => {
+                    if let Some(path) = id.strip_prefix("drive:") {
+                        show_main(app);
+                        let _ = app.emit("source-open", path);
+                    }
+                }
+            }
+        })
+        .build(app)?;
+    update(&tray, app, &first);
+
+    // Names of mounted drives only, every two seconds: cheap and silent.
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let mut last = first;
+        loop {
+            std::thread::sleep(Duration::from_secs(2));
+            let now = seen(&app);
+            if now != last {
+                last = now.clone();
+                let (tray, handle) = (tray.clone(), app.clone());
+                let _ = app.run_on_main_thread(move || update(&tray, &handle, &now));
+            }
+        }
+    });
+    Ok(())
+}

@@ -7,7 +7,8 @@
   import Browser from './components/Browser.svelte';
   import MomentsView from './components/MomentsView.svelte';
   import CopyView from './components/CopyView.svelte';
-  import { session, refresh, undo, redo, loadStructure, setOptions } from './lib/session.svelte';
+  import { listen } from '@tauri-apps/api/event';
+  import { session, refresh, undo, redo, loadStructure, setOptions, openSource } from './lib/session.svelte';
   import { copy, startCopy } from './lib/copy.svelte';
   import { t, i18n } from './lib/i18n.svelte';
   import { bytes } from './lib/format';
@@ -15,6 +16,12 @@
 
   checkForUpdate();
   loadStructure();
+
+  // A drive picked in the menu bar icon's menu.
+  listen<string>('source-open', (e) => {
+    tab = 'import';
+    if (!copy.running) openSource(e.payload);
+  });
 
   // Import: see and choose. Moments: the day in blocks. Copy: check and go.
   let tab = $state<'import' | 'moments' | 'copy'>('import');
