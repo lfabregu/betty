@@ -14,7 +14,10 @@ pub struct Volume {
 
 /// Lists mounted volumes except the system disk.
 pub fn list_volumes() -> Vec<Volume> {
-    candidates()
+    let mut paths = candidates();
+    paths.sort();
+    paths.dedup();
+    paths
         .into_iter()
         .filter(|p| p.is_dir())
         .map(|path| Volume {
@@ -57,7 +60,7 @@ fn candidates() -> Vec<PathBuf> {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 fn candidates() -> Vec<PathBuf> {
-    let user = std::env::var("USER").unwrap_or_default();
+    let user = std::env::var("USER").ok().filter(|u| !u.is_empty()).unwrap_or_else(|| "root".into());
     let user_dirs = [format!("/media/{user}"), format!("/run/media/{user}")];
     ["/media".to_string(), user_dirs[0].clone(), user_dirs[1].clone()]
         .iter()

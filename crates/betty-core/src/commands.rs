@@ -24,6 +24,7 @@ pub static COMMANDS: &[CommandInfo] = &[
     CommandInfo { name: "structure.clear", summary: "Start the structure over", run: clear },
     CommandInfo { name: "structure.undo", summary: "Undo the last structure edit", run: undo },
     CommandInfo { name: "structure.redo", summary: "Redo", run: redo },
+    CommandInfo { name: "copy.plan", summary: "Where each file will go: { project, sidecars?, other? }", run: plan },
 ];
 
 fn to_value<T: Serialize>(v: T) -> Result<Value, CommandError> {
@@ -52,6 +53,7 @@ fn scan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
         "card": betty_detect::card_kind(&s.root),
         "totals": s.totals,
         "files": s.files.len(),
+        "project": crate::plan::suggested_project(&s),
     });
     e.scan = Some(s);
     Ok(out)
@@ -90,6 +92,29 @@ fn redo(e: &mut Engine, _: Value) -> Result<Value, CommandError> {
     state(e)
 }
 
+fn plan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
+    let a: crate::plan::PlanArgs = serde_json::from_value(args)?;
+    let scan = e.scan.as_ref().ok_or(CommandError::State("no card"))?;
+    let project = betty_structure::clean_name(&a.project).unwrap_or_default();
+    let routes = crate::plan::routes(scan, e.editor.structure(), &a);
+    let mut bytes = 0;
+    let files: Vec<Value> = routes
+        .iter()
+        .map(|(i, rel)| {
+            let f = &scan.files[*i];
+            bytes += f.size;
+            json!({
+                "source": f.path.to_string_lossy().replace('\\', "/"),
+                "dest": rel.to_string_lossy().replace('\\', "/"),
+                "size": f.size,
+                "kind": f.kind,
+                "modified": f.modified,
+            })
+        })
+        .collect();
+    Ok(json!({ "project": project, "count": files.len(), "bytes": bytes, "files": files, "skipped": scan.files.len() - routes.len() }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,6 +134,27 @@ mod tests {
         let r = e.run("structure.undo", Value::Null).unwrap();
         assert_eq!(r["structure"]["folders"][0]["name"], "Video");
         assert_eq!(r["canRedo"], true);
+    }
+
+    #[test]
+    fn plan_routes_a_card() {
+        let root = std::env::temp_dir().join(format!("betty-core-plan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for p in ["DCIM/100_PANA/P1000001.RW2", "DCIM/100_PANA/P1000002.MOV", "PRIVATE/PANA_GRP/X.BIN"] {
+            let p = root.join(p);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"x").unwrap();
+        }
+        let mut e = Engine::new();
+        let r = e.run("card.scan", json!({ "path": root })).unwrap();
+        assert_eq!(r["project"].as_str().unwrap().len(), 10);
+        let r = e.run("copy.plan", json!({ "project": "2026-06-14_Test" })).unwrap();
+        assert_eq!(r["count"], 2);
+        assert_eq!(r["skipped"], 1);
+        assert_eq!(r["files"][0]["dest"], "Photo/P1000001.RW2");
+        let job = e.copy_job(json!({ "project": "2026-06-14_Test", "dests": ["/tmp/w"] })).unwrap();
+        assert_eq!(job.items[1].rel, std::path::Path::new("2026-06-14_Test/Video/P1000002.MOV"));
+        assert!(e.copy_job(json!({ "project": "a/b", "dests": ["/tmp/w"] })).is_err());
     }
 
     #[test]

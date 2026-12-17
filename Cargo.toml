@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*", "app/src-tauri"]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/lfabregu/betty"
@@ -16,6 +16,7 @@ betty-media = { path = "crates/betty-media" }
 betty-structure = { path = "crates/betty-structure" }
 betty-detect = { path = "crates/betty-detect" }
 betty-core = { path = "crates/betty-core" }
+betty-copy = { path = "crates/betty-copy" }
 
 [profile.release]
 lto = true

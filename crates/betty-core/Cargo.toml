@@ -12,3 +12,5 @@ thiserror.workspace = true
 betty-media.workspace = true
 betty-structure.workspace = true
 betty-detect.workspace = true
+betty-copy.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock"] }

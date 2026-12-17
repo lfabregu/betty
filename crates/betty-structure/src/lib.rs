@@ -170,7 +170,7 @@ impl Structure {
 }
 
 /// Folder names must be valid on both macOS and Windows.
-fn clean_name(name: &str) -> Result<String, Error> {
+pub fn clean_name(name: &str) -> Result<String, Error> {
     let n = name.trim();
     let bad = |c: char| matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control();
     if n.is_empty() || n == "." || n == ".." || n.chars().any(bad) || n.ends_with('.') {

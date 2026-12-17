@@ -1,0 +1,53 @@
+// Runs a copy on its own thread so the engine stays free, and streams
+// progress to the interface as `copy-progress` / `copy-done` events.
+
+use betty_core::Engine;
+use serde_json::Value;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, State};
+
+#[derive(Default)]
+pub struct CopyState {
+    cancel: Arc<AtomicBool>,
+    running: Arc<AtomicBool>,
+}
+
+#[tauri::command]
+pub fn copy_start(app: AppHandle, engine: State<'_, Mutex<Engine>>, copy: State<'_, CopyState>, args: Value) -> Result<Value, String> {
+    if copy.running.swap(true, Ordering::SeqCst) {
+        return Err("a copy is already running".into());
+    }
+    let job = engine.lock().map_err(|_| "engine unavailable".to_string()).and_then(|e| e.copy_job(args).map_err(|e| e.to_string()));
+    let job = match job {
+        Ok(j) => j,
+        Err(e) => {
+            copy.running.store(false, Ordering::SeqCst);
+            return Err(e);
+        }
+    };
+    let files = job.items.len();
+    copy.cancel.store(false, Ordering::SeqCst);
+    let (cancel, running) = (copy.cancel.clone(), copy.running.clone());
+    std::thread::spawn(move || {
+        let mut last = Instant::now() - Duration::from_secs(1);
+        let result = betty_copy::run(&job, &cancel, |p| {
+            if last.elapsed() >= Duration::from_millis(100) || p.work_done == p.work_total {
+                last = Instant::now();
+                let _ = app.emit("copy-progress", p);
+            }
+        });
+        running.store(false, Ordering::SeqCst);
+        let _ = match result {
+            Ok(r) => app.emit("copy-done", r),
+            Err(e) => app.emit("copy-error", e.to_string()),
+        };
+    });
+    Ok(serde_json::json!({ "files": files }))
+}
+
+#[tauri::command]
+pub fn copy_cancel(copy: State<'_, CopyState>) {
+    copy.cancel.store(true, Ordering::SeqCst);
+}

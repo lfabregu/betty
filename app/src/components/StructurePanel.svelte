@@ -2,7 +2,7 @@
   import { run, type StructureState, type Folder } from '../lib/engine';
   import { t } from '../lib/i18n.svelte';
 
-  let { model = $bindable<StructureState>() }: { model: StructureState } = $props();
+  let { model = $bindable<StructureState>(), project = $bindable('') }: { model: StructureState; project?: string } = $props();
   let newName = $state('');
 
   const folders = $derived(model.structure.folders);
@@ -45,7 +45,7 @@
 <div class="top">
   <label>
     <span class="label">{t('project')}</span>
-    <input class="field" placeholder="2026-06-14_Project" />
+    <input class="field" bind:value={project} placeholder="2026-06-14_Project" spellcheck="false" />
   </label>
   <div class="row">
     <label class="grow">

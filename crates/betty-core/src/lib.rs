@@ -6,7 +6,9 @@
 //! from a script, a test, or another interface.
 
 mod commands;
+mod plan;
 
+pub use betty_copy::{Job, Progress, Report};
 pub use commands::{CommandInfo, COMMANDS};
 
 use betty_detect::Scan;

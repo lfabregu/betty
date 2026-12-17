@@ -3,6 +3,7 @@
 // can do: uninstall itself. Updates come from the updater plugin.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod copy;
 mod uninstall;
 
 use betty_core::Engine;
@@ -22,9 +23,11 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Mutex::new(Engine::new()))
-        .invoke_handler(tauri::generate_handler![run, uninstall::uninstall])
+        .manage(copy::CopyState::default())
+        .invoke_handler(tauri::generate_handler![run, copy::copy_start, copy::copy_cancel, uninstall::uninstall])
         .run(tauri::generate_context!())
         .expect("failed to start Betty");
 }
