@@ -353,7 +353,7 @@ mod tests {
         assert_eq!(e.run("moments.groups", Value::Null).unwrap().as_array().unwrap().len(), 1);
         e.run("structure.clear", Value::Null).unwrap();
         let job = e.copy_job(json!({ "project": "2026-06-14_Test", "dests": ["/tmp/w"] })).unwrap();
-        let rel = job.items[1].rel.to_string_lossy().into_owned();
+        let rel = job.items[1].rel.to_string_lossy().replace('\\', "/");
         assert!(rel.starts_with("20") && rel.ends_with("_2026-06-14_Test/Video/P1000002.MOV"), "{rel}");
         assert!(e.copy_job(json!({ "project": "a/b", "dests": ["/tmp/w"] })).is_err());
     }
