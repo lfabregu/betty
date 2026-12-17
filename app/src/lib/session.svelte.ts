@@ -57,6 +57,15 @@ export async function setScan(scan: ScanResult) {
   session.focus = session.files.find((f) => !f.rawOf)?.key ?? null;
 }
 
+/** The source is gone (ejected): back to the empty screen. */
+export function clearSource() {
+  session.scan = null;
+  session.files = [];
+  session.plan = null;
+  session.selected = new Set();
+  session.focus = null;
+}
+
 /** Opens a drive or folder as the source (also from the menu bar icon). */
 export async function openSource(path: string) {
   if (session.scan?.root === path) return;

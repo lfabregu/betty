@@ -5,7 +5,7 @@
 
 mod volumes;
 
-pub use volumes::{inspect, list_volumes, looks_like_card, mounted, Volume};
+pub use volumes::{eject, inspect, list_volumes, looks_like_card, mounted, Volume};
 
 use betty_media::{classify, MediaKind};
 use serde::Serialize;

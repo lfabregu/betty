@@ -20,6 +20,7 @@ export type StructureState = {
   canUndo: boolean;
   canRedo: boolean;
   options?: { byCamera: boolean; lang: string };
+  structureSorts?: boolean;
 };
 export type MediaFile = {
   key: string; name: string; ext: string; kind: 'photo' | 'video' | 'audio'; size: number;

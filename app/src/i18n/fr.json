@@ -158,7 +158,6 @@
   "preset.delete": "Supprimer ce preset",
   "source.pick": "Choisir une source…",
   "source.new": "nouveau",
-  "source.inserted": "{name} vient d'être branché : choisis-le au-dessus.",
   "source.reading": "Lecture…",
   "preset.import": "Importer un preset…",
   "preset.export": "Exporter cette structure…",
@@ -176,5 +175,9 @@
   "kinds": "À copier",
   "summary.unplaced": "{n} hors structure, non copiés",
   "summary.unplaced.one": "{n} hors structure, non copié",
-  "kinds.all": "Tout"
+  "kinds.all": "Tout",
+  "kinds.byStructure": "Défini par la structure",
+  "eject": "Éjecter",
+  "eject.busy": "Éjection…",
+  "eject.failed": "Impossible d'éjecter : le disque est utilisé."
 }

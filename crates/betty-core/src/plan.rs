@@ -146,14 +146,24 @@ pub fn place(c: &Ctx, i: usize) -> (PathBuf, Option<FolderId>) {
 /// folder in it are copied (a preset with just "Rushes · videos" copies the
 /// videos). With no sorting folder, everything goes to the base folders.
 pub fn placed(c: &Ctx, i: usize) -> bool {
-    let sorts = c.s.folders.iter().any(|f| matches!(f.rule, Rule::Match(_) | Rule::SplitBy(_)));
-    !sorts || place(c, i).1.is_some()
+    !sorts(c.s) || place(c, i).1.is_some()
+}
+
+/// The structure decides what is copied (it has type or field folders).
+pub fn sorts(s: &Structure) -> bool {
+    s.folders.iter().any(|f| matches!(f.rule, Rule::Match(_) | Rule::SplitBy(_)))
+}
+
+/// The Photo / Video / Audio switches apply only without a sorting
+/// structure: a preset decides on its own, never both at once.
+pub fn wants(c: &Ctx, kind: MediaKind) -> bool {
+    sorts(c.s) || c.opts.wants(kind)
 }
 
 /// Files that will be copied, with where each one goes.
 pub fn routes(c: &Ctx, a: &PlanArgs) -> Vec<(usize, PathBuf)> {
     let (scan, s) = (c.scan, c.s);
-    let excluded = |f: &ScannedFile| s.excluded.contains(&key(f)) || !c.opts.wants(f.kind);
+    let excluded = |f: &ScannedFile| s.excluded.contains(&key(f)) || !wants(c, f.kind);
     scan.files
         .iter()
         .enumerate()
@@ -173,7 +183,7 @@ pub fn counts(c: &Ctx) -> BTreeMap<FolderId, usize> {
     let (scan, s) = (c.scan, c.s);
     let mut out = BTreeMap::new();
     for (i, f) in scan.files.iter().enumerate() {
-        if !is_media(f) || s.excluded.contains(&key(f)) || !c.opts.wants(f.kind) || !placed(c, i) {
+        if !is_media(f) || s.excluded.contains(&key(f)) || !wants(c, f.kind) || !placed(c, i) {
             continue;
         }
         if let (_, Some(folder)) = place(c, i) {

@@ -28,6 +28,43 @@ pub fn mounted() -> Vec<PathBuf> {
     paths
 }
 
+/// Ejects a mounted drive (card, SSD…) the way Finder or Explorer does,
+/// so it can be pulled out safely. Only drives listed by [`mounted`].
+pub fn eject(path: &Path) -> std::io::Result<()> {
+    if !mounted().iter().any(|m| m == path) {
+        return Err(std::io::Error::other("not a mounted drive"));
+    }
+    let status = eject_command(path)?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other("the drive is in use"))
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn eject_command(path: &Path) -> std::io::Result<std::process::ExitStatus> {
+    std::process::Command::new("diskutil").arg("eject").arg(path).output().map(|o| o.status)
+}
+
+#[cfg(target_os = "windows")]
+fn eject_command(path: &Path) -> std::io::Result<std::process::ExitStatus> {
+    use std::os::windows::process::CommandExt;
+    // Explorer's own "Eject" verb; the drive letter is passed as an argument.
+    let script = "param($d) (New-Object -ComObject Shell.Application).Namespace(17).ParseName($d).InvokeVerb('Eject'); Start-Sleep -Milliseconds 800; if (Test-Path $d) { exit 1 }";
+    let drive = path.to_string_lossy().trim_end_matches('\\').to_string();
+    std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &format!("& {{{script}}} '{drive}'")])
+        .creation_flags(0x0800_0000) // no console window
+        .output()
+        .map(|o| o.status)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn eject_command(path: &Path) -> std::io::Result<std::process::ExitStatus> {
+    std::process::Command::new("umount").arg(path).output().map(|o| o.status)
+}
+
 /// Folders a camera or recorder writes at the root of its card.
 const CARD_ROOTS: &[&str] = &["DCIM", "PRIVATE", "CLIP", "XDROOT", "AVCHD", "MP_ROOT", "CONTENTS", "M4ROOT"];
 

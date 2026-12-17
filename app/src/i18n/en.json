@@ -158,7 +158,6 @@
   "preset.delete": "Delete preset",
   "source.pick": "Choose a source…",
   "source.new": "new",
-  "source.inserted": "{name} just plugged in: pick it above.",
   "source.reading": "Reading…",
   "preset.import": "Import a preset…",
   "preset.export": "Export this structure…",
@@ -176,5 +175,9 @@
   "kinds": "To copy",
   "summary.unplaced": "{n} not in the structure, not copied",
   "summary.unplaced.one": "{n} not in the structure, not copied",
-  "kinds.all": "All"
+  "kinds.all": "All",
+  "kinds.byStructure": "Set by the structure",
+  "eject": "Eject",
+  "eject.busy": "Ejecting…",
+  "eject.failed": "Could not eject: the drive is in use."
 }

@@ -32,6 +32,7 @@ pub static COMMANDS: &[CommandInfo] = &[
     CommandInfo { name: "presets.import", summary: "Add a shared preset file to my presets: { path }", run: presets_import },
     CommandInfo { name: "presets.delete", summary: "Delete one of the user's presets: { id }", run: presets_delete },
     CommandInfo { name: "options.set", summary: "Sorting options: { byCamera, lang }", run: options_set },
+    CommandInfo { name: "volume.eject", summary: "Eject a drive so it can be pulled out: { path }", run: eject },
     CommandInfo { name: "files.list", summary: "Photos, videos and audio of the card, with their folder", run: files },
     CommandInfo { name: "files.path", summary: "Full path of a file on the card: { key }", run: file_path },
     CommandInfo { name: "moments.groups", summary: "Files grouped by time, cut at gaps: { gapMinutes }", run: moment_groups },
@@ -89,9 +90,26 @@ fn state(e: &Engine) -> Result<Value, CommandError> {
         "moments": s.moment_names(),
         "counts": e.ctx().map(|c| crate::plan::counts(&c)).unwrap_or_default(),
         "options": e.options,
+        // A preset with type folders decides what is copied: the switches step aside.
+        "structureSorts": crate::plan::sorts(s),
         "canUndo": e.editor.can_undo(),
         "canRedo": e.editor.can_redo(),
     }))
+}
+
+fn eject(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
+    #[derive(serde::Deserialize)]
+    struct Args {
+        path: PathBuf,
+    }
+    let a: Args = serde_json::from_value(args)?;
+    betty_detect::eject(&a.path)?;
+    // The card is gone: forget it, the structure stays.
+    if e.scan.as_ref().is_some_and(|s| s.root.starts_with(&a.path)) {
+        e.scan = None;
+        e.cameras.clear();
+    }
+    Ok(Value::Null)
 }
 
 fn options_set(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
@@ -126,7 +144,7 @@ fn files(e: &mut Engine, _: Value) -> Result<Value, CommandError> {
                 "kind": f.kind,
                 "size": f.size,
                 "modified": f.modified,
-                "excluded": s.excluded.contains(&key) || !c.opts.wants(f.kind) || !crate::plan::placed(&c, i),
+                "excluded": s.excluded.contains(&key) || !crate::plan::wants(&c, f.kind) || !crate::plan::placed(&c, i),
                 "moment": s.moments.get(&key),
                 "dest": dest.parent().map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default(),
                 "sidecars": sidecars.iter().filter(|&&m| m == i).count(),
@@ -279,7 +297,7 @@ fn plan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
         .enumerate()
         .filter(|(i, f)| {
             crate::plan::is_media(f)
-                && c.opts.wants(f.kind)
+                && crate::plan::wants(&c, f.kind)
                 && !c.s.excluded.contains(&crate::plan::key(f))
                 && !crate::plan::placed(&c, *i)
         })
@@ -494,5 +512,9 @@ mod tests {
         e.cameras[1] = Some("Sony_ILME-FX3".into());
         let r = e.run("copy.plan", json!({ "project": "", "dests": [root.join("out")] })).unwrap();
         assert!(r["folder"].as_str().unwrap().starts_with("Sony_ILME-FX3_20"));
+        // The switches do not fight the structure: video off changes nothing here.
+        e.run("options.set", json!({ "video": false })).unwrap();
+        let r = e.run("copy.plan", json!({ "project": "" })).unwrap();
+        assert_eq!(r["count"], 1);
     }
 }
