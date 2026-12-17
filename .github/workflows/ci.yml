@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
 
+# A newer push replaces a run still waiting for a machine.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   engine:
     name: Engine tests (${{ matrix.os }})
