@@ -35,8 +35,6 @@ pub enum CommandError {
 pub struct Engine {
     pub(crate) editor: Editor,
     pub(crate) scan: Option<Scan>,
-    /// Each mounted volume is inspected once, when it appears.
-    pub(crate) volumes: std::collections::BTreeMap<std::path::PathBuf, Option<betty_detect::Volume>>,
     /// Where the user's own presets are kept (one JSON file each).
     pub(crate) presets_dir: Option<std::path::PathBuf>,
 }

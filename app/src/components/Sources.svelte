@@ -4,101 +4,109 @@
   import { run, type Volume, type ScanResult } from '../lib/engine';
   import { session, setScan } from '../lib/session.svelte';
   import { t, type Key } from '../lib/i18n.svelte';
-  import { copy } from '../lib/copy.svelte';
 
   const scan = $derived(session.scan);
 
-
-  let mountedVols = $state<Volume[]>([]);
-  // Folders chosen by hand stay listed while Betty is open.
+  // Drives are listed by name only. Nothing is opened until one is picked,
+  // so macOS never asks for access to a drive you did not choose.
+  let mounted = $state<Volume[]>([]);
   let manual = $state<Volume[]>([]);
-  const volumes = $derived([...mountedVols, ...manual.filter((m) => !mountedVols.some((v) => v.path === m.path))]);
-  let searched = $state(false);
+  let fresh = $state(new Set<string>());
   let busy = $state(false);
+  let error = $state('');
+  let first = true;
 
-  /** Lists drives. Only a camera card or recorder is opened on its own:
-   *  when it is inserted, or at launch if it is the only one. Any other
-   *  drive waits for a click. */
-  async function detect() {
-    if (busy) return;
-    const before = new Set(mountedVols.map((v) => v.path));
-    mountedVols = await run<Volume[]>('volumes.list');
-    const firstRun = !searched;
-    searched = true;
-    if (copy.running) return;
-    const cards = mountedVols.filter((v) => v.card);
-    const inserted = cards.filter((v) => !before.has(v.path));
-    if (!firstRun && inserted.length === 1) await pick(inserted[0]);
-    else if (firstRun && !scan && cards.length === 1) await pick(cards[0]);
+  const sources = $derived([...mounted, ...manual.filter((m) => !mounted.some((v) => v.path === m.path))]);
+  const selectedPath = $derived(scan?.root ?? '');
+  const selectedName = $derived(sources.find((v) => v.path === selectedPath)?.name ?? '');
+
+  async function list() {
+    const before = new Set(mounted.map((v) => v.path));
+    mounted = await run<Volume[]>('volumes.list');
+    if (!first) {
+      const added = mounted.filter((v) => !before.has(v.path)).map((v) => v.path);
+      if (added.length) fresh = new Set([...fresh, ...added]);
+    }
+    first = false;
   }
 
-  /** Any drive or folder: a card with an odd name, or a card already copied to disk. */
-  async function chooseManually() {
-    const path = await open({ directory: true, title: t('source.choose') });
-    if (typeof path !== 'string') return;
-    const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-    if (!volumes.some((v) => v.path === path)) manual = [...manual, { path, name, card: null }];
-    await pick({ path, name, card: null });
-  }
-
-  // Watch for cards being inserted while Betty is open.
-  const timer = setInterval(detect, 2000);
+  const timer = setInterval(list, 2000);
   onDestroy(() => clearInterval(timer));
+  list();
 
-  async function pick(v: Volume) {
+  async function pick(path: string) {
+    if (path === '__folder') return chooseFolder();
+    if (!path || path === selectedPath) return;
     busy = true;
+    error = '';
+    fresh.delete(path);
+    fresh = new Set(fresh);
     try {
-      await setScan(await run<ScanResult>('card.scan', { path: v.path }));
+      await setScan(await run<ScanResult>('card.scan', { path }));
+    } catch (e) {
+      error = String(e);
     } finally {
       busy = false;
     }
   }
 
-  detect();
+  /** Any folder: a card already copied to disk, a dérush on an SSD… */
+  async function chooseFolder() {
+    const path = await open({ directory: true, title: t('source.choose') });
+    if (typeof path !== 'string') return;
+    const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+    if (!sources.some((v) => v.path === path)) manual = [...manual, { path, name, card: null }];
+    await pick(path);
+  }
 </script>
 
 <section>
-  <div class="head">
-    <h2 class="label">{t('sources')}</h2>
-    <button class="btn small" onclick={detect}>{t('action.detect')}</button>
-  </div>
+  <h2 class="label">{t('sources')}</h2>
 
-  {#if searched && volumes.length === 0}
-    <p class="muted">{t('card.none')}</p>
+  <select class="field" value={selectedPath} disabled={busy} onchange={(e) => {
+      const el = e.currentTarget;
+      pick(el.value).then(() => (el.value = session.scan?.root ?? ''));
+    }}>
+    <option value="" disabled>{sources.length ? t('source.pick') : t('card.none')}</option>
+    {#each sources as v (v.path)}
+      <option value={v.path}>{v.name}{fresh.has(v.path) ? ` · ${t('source.new')}` : ''}</option>
+    {/each}
+    <option value="__folder">{t('source.choose')}</option>
+  </select>
+
+  {#if fresh.size && !busy}
+    <p class="hint">{t('source.inserted', { name: mounted.find((v) => fresh.has(v.path))?.name ?? '' })}</p>
   {/if}
 
-  {#each volumes as v (v.path)}
-    {@const selected = scan?.root === v.path}
-    <button class="card" class:selected disabled={busy} onclick={() => pick(v)}>
-      <span class="name">{v.name}</span>
-      <span class="muted">{t(`card.kind.${v.card ?? 'unknown'}` as Key)}</span>
-      {#if selected && scan}
-        {#if !v.card && scan.card}<span class="muted">{t(`card.kind.${scan.card}` as Key)}</span>{/if}
-        <span class="chips">
-          {#if scan.totals.photos}<span>{t('count.photos', { n: scan.totals.photos })}</span>{/if}
-          {#if scan.totals.videos}<span>{t('count.videos', { n: scan.totals.videos })}</span>{/if}
-          {#if scan.totals.audio}<span>{t('count.audio', { n: scan.totals.audio })}</span>{/if}
-        </span>
-        <span class="ro">{t('card.readOnly')}</span>
-      {/if}
-    </button>
-  {/each}
-
-  <button class="btn manual" onclick={chooseManually}>{t('source.choose')}</button>
+  {#if busy}
+    <p class="muted">{t('source.reading')}</p>
+  {:else if error}
+    <p class="err">{error}</p>
+  {:else if scan}
+    <div class="card">
+      <span class="name">{selectedName}</span>
+      <span class="muted">{t(`card.kind.${scan.card ?? 'unknown'}` as Key)}</span>
+      <span class="chips">
+        {#if scan.totals.photos}<span>{t('count.photos', { n: scan.totals.photos })}</span>{/if}
+        {#if scan.totals.videos}<span>{t('count.videos', { n: scan.totals.videos })}</span>{/if}
+        {#if scan.totals.audio}<span>{t('count.audio', { n: scan.totals.audio })}</span>{/if}
+      </span>
+      <span class="ro">{t('card.readOnly')}</span>
+    </div>
+  {/if}
 </section>
 
 <style>
   section { display: flex; flex-direction: column; gap: 8px; }
-  .head { display: flex; align-items: center; justify-content: space-between; }
-  .small { padding: 4px 10px; border-radius: 14px; font-size: var(--size-small); }
   .card {
-    display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left;
-    background: #262626; border: none; border-radius: 10px; padding: 12px;
+    display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+    background: var(--raised); border-radius: 10px; padding: 12px; box-shadow: inset 0 0 0 1.5px #4a8cff;
   }
-  .card.selected { background: var(--raised); box-shadow: inset 0 0 0 1.5px #4a8cff; }
   .name { font-weight: 600; color: var(--text-strong); }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .chips span { padding: 3px 8px; border-radius: 6px; background: var(--raised-2); font-size: var(--size-small); }
   .ro { color: var(--ok); font-size: var(--size-small); }
-  .manual { font-size: var(--size-small); color: var(--text-muted); border-style: dashed; }
+  .hint { margin: 0; font-size: var(--size-small); color: var(--accent-text); }
+  .err { margin: 0; font-size: var(--size-small); color: #ff8a80; }
+  p { margin: 0; }
 </style>

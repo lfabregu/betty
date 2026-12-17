@@ -12,6 +12,13 @@ pub struct Volume {
     pub card: Option<CardKind>,
 }
 
+impl Volume {
+    /// A drive known by its name only (not opened).
+    pub fn unopened(path: PathBuf) -> Self {
+        Self { name: display_name(&path), card: None, path }
+    }
+}
+
 /// Mounted volumes, except the system disk. Only lists them: nothing on
 /// them is opened.
 pub fn mounted() -> Vec<PathBuf> {

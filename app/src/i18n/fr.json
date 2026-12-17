@@ -35,7 +35,7 @@
   "card.kind.camera": "Carte d'appareil",
   "card.kind.audio": "Enregistreur audio",
   "card.kind.unknown": "Disque",
-  "source.choose": "Choisir un disque ou un dossier…",
+  "source.choose": "Autre dossier…",
   "summary.files.one": "{n} fichier · {size}",
   "menu": "Menu",
   "action.cancel": "Annuler",
@@ -155,5 +155,9 @@
   "preset.name": "Nom du preset",
   "preset.save": "Enregistrer",
   "preset.saveAs": "Enregistrer comme preset…",
-  "preset.delete": "Supprimer ce preset"
+  "preset.delete": "Supprimer ce preset",
+  "source.pick": "Choisir une source…",
+  "source.new": "nouveau",
+  "source.inserted": "{name} vient d'être branché : choisis-le au-dessus.",
+  "source.reading": "Lecture…"
 }

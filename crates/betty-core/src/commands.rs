@@ -44,15 +44,10 @@ fn list(_: &mut Engine, _: Value) -> Result<Value, CommandError> {
     ))
 }
 
-/// Camera cards only. The volume list is read every few seconds, but a
-/// volume is inspected only once, when it is first seen.
-fn volumes(e: &mut Engine, _: Value) -> Result<Value, CommandError> {
-    let mounted = betty_detect::mounted();
-    e.volumes.retain(|p, _| mounted.contains(p));
-    for p in mounted {
-        e.volumes.entry(p.clone()).or_insert_with(|| betty_detect::inspect(&p));
-    }
-    to_value(e.volumes.values().flatten().collect::<Vec<_>>())
+/// Mounted drives, by name only: nothing on them is opened until the
+/// user picks one (that is what keeps macOS from asking for access).
+fn volumes(_: &mut Engine, _: Value) -> Result<Value, CommandError> {
+    to_value(betty_detect::mounted().into_iter().map(betty_detect::Volume::unopened).collect::<Vec<_>>())
 }
 
 fn scan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {

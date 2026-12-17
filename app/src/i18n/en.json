@@ -35,7 +35,7 @@
   "card.kind.camera": "Camera card",
   "card.kind.audio": "Audio recorder",
   "card.kind.unknown": "Drive",
-  "source.choose": "Choose drive or folder…",
+  "source.choose": "Other folder…",
   "summary.files.one": "{n} file · {size}",
   "menu": "Menu",
   "action.cancel": "Cancel",
@@ -155,5 +155,9 @@
   "preset.name": "Preset name",
   "preset.save": "Save",
   "preset.saveAs": "Save as preset…",
-  "preset.delete": "Delete preset"
+  "preset.delete": "Delete preset",
+  "source.pick": "Choose a source…",
+  "source.new": "new",
+  "source.inserted": "{name} just plugged in: pick it above.",
+  "source.reading": "Reading…"
 }
