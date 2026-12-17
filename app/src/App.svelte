@@ -5,6 +5,9 @@
   import { run, type ScanResult, type StructureState } from './lib/engine';
   import { t } from './lib/i18n.svelte';
   import { bytes } from './lib/format';
+  import { checkForUpdate } from './lib/updates.svelte';
+
+  checkForUpdate();
 
   let tab = $state<'import' | 'moments' | 'copy'>('import');
   let scan = $state<ScanResult | null>(null);

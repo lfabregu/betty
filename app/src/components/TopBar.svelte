@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t, i18n, setLang, languages, type Lang } from '../lib/i18n.svelte';
+  import AppMenu from './AppMenu.svelte';
 
   type Tab = 'import' | 'moments' | 'copy';
   let { tab = $bindable<Tab>('import'), canUndo, canRedo, onundo, onredo }: {
@@ -34,6 +35,7 @@
       {#each languages as l}<option value={l}>{l.toUpperCase()}</option>{/each}
     </select>
     <span class="version">{__APP_VERSION__}</span>
+    <AppMenu />
   </div>
 </header>
 

@@ -58,7 +58,8 @@ jobs:
         working-directory: app
       - run: pnpm check
         working-directory: app
-      - run: pnpm tauri build ${{ matrix.args }}
+      - run: pnpm tauri build ${{ matrix.args }} --config '{"bundle":{"createUpdaterArtifacts":false}}'
+        shell: bash
         working-directory: app
       - uses: actions/upload-artifact@v4
         with:

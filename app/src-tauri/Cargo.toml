@@ -13,3 +13,10 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde_json.workspace = true
 betty-core.workspace = true
+tauri-plugin-process = "2"
+
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
+tauri-plugin-updater = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+trash = "5"

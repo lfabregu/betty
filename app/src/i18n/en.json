@@ -36,5 +36,14 @@
   "card.kind.audio": "Audio recorder",
   "card.kind.unknown": "Drive",
   "source.choose": "Choose drive or folder…",
-  "summary.files.one": "{n} file · {size}"
+  "summary.files.one": "{n} file · {size}",
+  "menu": "Menu",
+  "action.cancel": "Cancel",
+  "update.check": "Check for updates",
+  "update.none": "Betty is up to date.",
+  "update.available": "Update {v}",
+  "update.installing": "Installing…",
+  "uninstall.title": "Uninstall Betty",
+  "uninstall.ok": "Uninstall",
+  "uninstall.confirm": "Betty and its settings, caches and logs will be removed. Your cards, projects and copied files are not touched."
 }

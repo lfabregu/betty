@@ -28,10 +28,29 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg", "nsis"],
+    "targets": [
+      "app",
+      "dmg",
+      "nsis"
+    ],
     "category": "Photography",
     "license": "GPL-3.0-or-later",
     "shortDescription": "Card offload and sorting for photo and video",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE1QUE5MUUwODFENEJBQTUKUldTbHV0U0I0SkdxcGFkNE9DbDVnRjF1K3JVVWpOd3dwaFJaRUNWUEdOckVYOHJKekVjMyswUlUK",
+      "endpoints": [
+        "https://github.com/lfabregu/betty/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

@@ -36,5 +36,14 @@
   "card.kind.audio": "Enregistreur audio",
   "card.kind.unknown": "Disque",
   "source.choose": "Choisir un disque ou un dossier…",
-  "summary.files.one": "{n} fichier · {size}"
+  "summary.files.one": "{n} fichier · {size}",
+  "menu": "Menu",
+  "action.cancel": "Annuler",
+  "update.check": "Rechercher des mises à jour",
+  "update.none": "Betty est à jour.",
+  "update.available": "Mise à jour {v}",
+  "update.installing": "Installation…",
+  "uninstall.title": "Désinstaller Betty",
+  "uninstall.ok": "Désinstaller",
+  "uninstall.confirm": "Betty, ses réglages, caches et journaux seront supprimés. Tes cartes, projets et fichiers copiés ne sont pas touchés."
 }
