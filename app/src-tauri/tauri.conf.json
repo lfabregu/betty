@@ -47,7 +47,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE1QUE5MUUwODFENEJBQTUKUldTbHV0U0I0SkdxcGFkNE9DbDVnRjF1K3JVVWpOd3dwaFJaRUNWUEdOckVYOHJKekVjMyswUlUK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEUzNzAxODE0NjBDMjZCQkMKUldTOGE4SmdGQmh3NHpqajZTSE1pb0R2UDgxOS9aa0RpK1hoeHdLb2RwQ1cvMjB6c051dzIzZDIK",
       "endpoints": [
         "https://github.com/lfabregu/betty/releases/latest/download/latest.json"
       ]
