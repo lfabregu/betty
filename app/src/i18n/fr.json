@@ -48,7 +48,7 @@
   "uninstall.confirm": "Betty, ses réglages, caches et journaux seront supprimés. Tes cartes, projets et fichiers copiés ne sont pas touchés.",
   "dest.work": "Travail",
   "dest.backup": "Sauvegarde",
-  "dest.needed": "Choisis une destination",
+  "dest.needed": "Choisis où copier, à gauche",
   "action.remove": "Retirer",
   "plan.skipped": "{n} fichiers système de l'appareil non copiés",
   "copy.copying": "Copie",

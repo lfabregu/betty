@@ -19,13 +19,29 @@ pub fn list_volumes() -> Vec<Volume> {
     paths.dedup();
     paths
         .into_iter()
-        .filter(|p| p.is_dir())
+        .filter(|p| p.is_dir() && !is_installer(p))
         .map(|path| Volume {
             name: display_name(&path),
             card: card_kind(&path),
             path,
         })
         .collect()
+}
+
+/// A mounted app installer (a .dmg with an app and an Applications link).
+/// Never a card, so it is not listed.
+fn is_installer(path: &std::path::Path) -> bool {
+    if path.join("DCIM").is_dir() || path.join("PRIVATE").is_dir() {
+        return false;
+    }
+    std::fs::read_dir(path).map(|d| {
+        d.flatten().take(50).any(|e| {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            name.ends_with(".app") || name.ends_with(".pkg") || name.ends_with(".mpkg")
+                || (name == "Applications" && e.file_type().map(|t| t.is_symlink()).unwrap_or(false))
+        })
+    }).unwrap_or(false)
 }
 
 fn display_name(path: &std::path::Path) -> String {
@@ -69,4 +85,19 @@ fn candidates() -> Vec<PathBuf> {
         // /media/<user> is a folder of mounts, not a mount.
         .filter(|p| !user_dirs.iter().any(|u| p.as_os_str() == u.as_str()))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_installers_are_not_sources() {
+        let root = std::env::temp_dir().join(format!("betty-vol-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("dmg/Install Google Drive.app")).unwrap();
+        std::fs::create_dir_all(root.join("card/DCIM/100_PANA")).unwrap();
+        assert!(is_installer(&root.join("dmg")));
+        assert!(!is_installer(&root.join("card")));
+    }
 }

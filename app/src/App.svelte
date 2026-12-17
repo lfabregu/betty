@@ -70,7 +70,7 @@
   <div class="body">
     <aside class="panel left">
       <Sources bind:scan />
-      <Destinations bind:work bind:backup />
+      <Destinations bind:work bind:backup next={!!scan && !work} />
     </aside>
 
     <main class="panel center">
@@ -91,7 +91,7 @@
   <footer>
     {#if plan}
       <span class="strong">{t('summary.files', { n: plan.count, size: bytes(plan.bytes) })}</span>
-      <span class="muted">{t(dests.length > 1 ? 'copy.twoDest' : 'copy.oneDest')} · xxHash64</span>
+      {#if dests.length}<span class="muted">{t(dests.length > 1 ? 'copy.twoDest' : 'copy.oneDest')} · xxHash64</span>{/if}
     {/if}
     <span class="spacer"></span>
     {#if scan && !work}<span class="muted">{t('dest.needed')}</span>{/if}

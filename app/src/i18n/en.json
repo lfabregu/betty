@@ -48,7 +48,7 @@
   "uninstall.confirm": "Betty and its settings, caches and logs will be removed. Your cards, projects and copied files are not touched.",
   "dest.work": "Work",
   "dest.backup": "Backup",
-  "dest.needed": "Choose a destination",
+  "dest.needed": "Choose where to copy, on the left",
   "action.remove": "Remove",
   "plan.skipped": "{n} camera system files not copied",
   "copy.copying": "Copying",
