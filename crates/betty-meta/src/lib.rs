@@ -26,12 +26,26 @@ impl Camera {
     fn new(make: &str, model: &str, serial: Option<String>) -> Option<Self> {
         let make = brand(make);
         let model = model_name(&make, model);
-        (!make.is_empty() && !model.is_empty()).then_some(Self { make, model, serial: serial.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) })
+        (!make.is_empty() && !model.is_empty()).then_some(Self::built(make, model, serial))
+    }
+
+    /// A device that gives one name only (a sound recorder: "MixPre-6 II").
+    fn named(name: &str, serial: Option<String>) -> Option<Self> {
+        let model = model_name("", name);
+        (!model.is_empty()).then(|| Self::built(String::new(), model, serial))
+    }
+
+    fn built(make: String, model: String, serial: Option<String>) -> Self {
+        Self { make, model, serial: serial.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) }
     }
 
     /// Folder name: `Panasonic_DC-S1M2`, `Sony_ILME-FX3`.
     pub fn folder(&self) -> String {
-        format!("{}_{}", self.make, self.model)
+        if self.make.is_empty() {
+            self.model.clone()
+        } else {
+            format!("{}_{}", self.make, self.model)
+        }
     }
 }
 
@@ -65,6 +79,7 @@ pub fn camera(path: &Path, sidecar: Option<&Path>) -> Option<Camera> {
     match classify(path) {
         MediaKind::Photo => photo(path).ok().flatten(),
         MediaKind::Video => video(path).ok().flatten(),
+        MediaKind::Audio => audio(path).ok().flatten(),
         _ => None,
     }
 }
@@ -154,6 +169,9 @@ fn moov(f: &mut File, start: u64, end: u64) -> io::Result<Option<Camera>> {
             if let Some(c) = from_xml(&String::from_utf8_lossy(&body)) {
                 return Ok(Some(c));
             }
+            if let Some(c) = nikon(&body) {
+                return Ok(Some(c));
+            }
             mak = mak.or_else(|| qt_text(&body, b"\xa9mak"));
             mod_ = mod_.or_else(|| qt_text(&body, b"\xa9mod"));
         }
@@ -163,6 +181,57 @@ fn moov(f: &mut File, start: u64, end: u64) -> io::Result<Option<Camera>> {
         (Some(a), Some(b)) => Camera::new(&a, &b, None),
         _ => None,
     })
+}
+
+/// Nikon writes its own tags (`NCDT`): "NIKON CORPORATION", then the
+/// model ("NIKON Z 6_2"), as plain strings.
+fn nikon(body: &[u8]) -> Option<Camera> {
+    body.windows(4).position(|w| w == b"NCDT")?;
+    let strings: Vec<String> = body
+        .split(|&b| b == 0 || !(0x20..0x7f).contains(&b))
+        .filter(|s| s.len() >= 5)
+        .map(|s| String::from_utf8_lossy(s).trim().to_string())
+        .collect();
+    let make = strings.iter().position(|s| s.to_uppercase().starts_with("NIKON CORP"))?;
+    let model = strings[make + 1..].iter().find(|s| s.to_uppercase().starts_with("NIKON "))?;
+    Camera::new(&strings[make], model, None)
+}
+
+/// Broadcast WAV (sound recorders): the `bext` chunk names the device
+/// that recorded ("Originator"); the `iXML` chunk may say more.
+fn audio(path: &Path) -> io::Result<Option<Camera>> {
+    let mut f = File::open(path)?;
+    let mut h = [0u8; 12];
+    if f.read(&mut h)? < 12 || &h[..4] != b"RIFF" || &h[8..] != b"WAVE" {
+        return Ok(None);
+    }
+    let len = f.metadata()?.len();
+    let mut at = 12u64;
+    let mut originator = None;
+    while at + 8 <= len {
+        let mut c = [0u8; 8];
+        f.seek(SeekFrom::Start(at))?;
+        f.read_exact(&mut c)?;
+        let size = u32::from_le_bytes([c[4], c[5], c[6], c[7]]) as u64;
+        let id = &c[..4];
+        if (id == b"bext" || id == b"iXML") && size <= 1 << 20 {
+            let mut body = vec![0u8; size as usize];
+            f.read_exact(&mut body)?;
+            if id == b"iXML" {
+                if let Some(cam) = from_xml(&String::from_utf8_lossy(&body)) {
+                    return Ok(Some(cam));
+                }
+            } else if body.len() >= 288 {
+                // bext: Description (256 bytes), then Originator (32 bytes).
+                let o = String::from_utf8_lossy(&body[256..288]).trim_matches(char::from(0)).trim().to_string();
+                if !o.is_empty() {
+                    originator = Some(o);
+                }
+            }
+        }
+        at += 8 + size + (size & 1);
+    }
+    Ok(originator.and_then(|o| Camera::named(&o, None)))
 }
 
 /// A QuickTime user-data string: box `©mak`, then length, language, text.
@@ -225,5 +294,25 @@ mod tests {
             eprintln!("{f}: {c:?} in {:?}", t.elapsed());
             assert_eq!(c.folder(), "Panasonic_DC-S1M2");
         }
+    }
+
+    #[test]
+    fn sound_recorder_from_bext() {
+        let mut bext = vec![0u8; 602];
+        bext[256..256 + 11].copy_from_slice(b"MixPre-6 II");
+        let mut wav = b"RIFF\0\0\0\0WAVE".to_vec();
+        wav.extend_from_slice(b"bext");
+        wav.extend_from_slice(&(bext.len() as u32).to_le_bytes());
+        wav.extend_from_slice(&bext);
+        wav.extend_from_slice(b"data\x04\0\0\0\0\0\0\0");
+        let p = std::env::temp_dir().join(format!("betty-meta-{}.wav", std::process::id()));
+        std::fs::write(&p, wav).unwrap();
+        assert_eq!(camera(&p, None).unwrap().folder(), "MixPre-6-II");
+    }
+
+    #[test]
+    fn nikon_tags() {
+        let body = b"xxNCDT\0\0NCTG\0\x01NIKON CORPORATION\0\0\x02NIKON Z 6_2\0";
+        assert_eq!(nikon(body).unwrap().folder(), "Nikon_Z-6_2");
     }
 }

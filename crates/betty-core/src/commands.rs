@@ -362,7 +362,7 @@ mod tests {
         let r = e.run("copy.plan", json!({ "project": "2026-06-14_Test" })).unwrap();
         assert_eq!(r["count"], 2);
         assert_eq!(r["skipped"], 1);
-        assert_eq!(r["files"][0]["dest"], "Photo/P1000001.RW2");
+        assert_eq!(r["files"][0]["dest"], "photo/P1000001.RW2");
 
         // A moment folder under Photo takes the photo put in that moment.
         let r = e.run("structure.apply", json!({ "op": "add", "name": "Photo", "parent": null, "rule": { "type": "match", "by": "kind", "kind": "photo" } })).unwrap();
@@ -370,7 +370,7 @@ mod tests {
         e.run("structure.apply", json!({ "op": "add", "name": "Ceremony", "parent": photo, "rule": { "type": "manual" } })).unwrap();
         e.run("structure.apply", json!({ "op": "assign", "files": ["DCIM/100_PANA/P1000001.RW2"], "moment": "Ceremony" })).unwrap();
         let r = e.run("copy.plan", json!({ "project": "x" })).unwrap();
-        assert_eq!(r["files"][0]["dest"], "Photo/Ceremony/P1000001.RW2");
+        assert_eq!(r["files"][0]["dest"], "photo/ceremony/P1000001.RW2");
         let r = e.run("structure.get", Value::Null).unwrap();
         assert_eq!(r["counts"]["1"], 1);
         assert_eq!(r["moments"][0], "Ceremony");
@@ -386,7 +386,7 @@ mod tests {
         e.run("structure.clear", Value::Null).unwrap();
         let job = e.copy_job(json!({ "project": "2026-06-14_Test", "dests": ["/tmp/w"] })).unwrap();
         let rel = job.items[1].rel.to_string_lossy().replace('\\', "/");
-        assert!(rel.starts_with("2026-06-14_Test_20") && rel.ends_with("/Video/P1000002.MOV"), "{rel}");
+        assert!(rel.starts_with("2026_06_14_test_20") && rel.ends_with("/video/P1000002.MOV"), "{rel}");
         assert!(e.copy_job(json!({ "project": "a/b", "dests": ["/tmp/w"] })).is_err());
     }
 
@@ -452,18 +452,18 @@ mod tests {
         let plan = e.run("copy.plan", args.clone()).unwrap();
         let first = copy(&mut e, args.clone());
         assert_eq!(plan["folder"], first.to_string_lossy().as_ref());
-        assert!(first.to_string_lossy().starts_with("Test_20"));
+        assert!(first.to_string_lossy().starts_with("test_20"));
         // Copying again: a new folder, the first one is untouched.
         let second = copy(&mut e, args.clone());
         assert_ne!(first, second);
-        assert!(work.join(&first).join("Video/P1000002.MOV").exists());
+        assert!(work.join(&first).join("video/P1000002.MOV").exists());
         // Replace the last: it is deleted, a fresh copy is made.
         let plan = e.run("copy.plan", args.clone()).unwrap();
         assert_eq!(plan["last"]["folder"], second.to_string_lossy().as_ref());
         let mut replace = args.clone();
         replace["replace"] = json!(true);
         let third = copy(&mut e, replace);
-        assert!(work.join(&third).join("Video/P1000002.MOV").exists());
+        assert!(work.join(&third).join("video/P1000002.MOV").exists());
         assert!(work.join(&first).exists());
         let dirs = std::fs::read_dir(&work).unwrap().count();
         assert_eq!(dirs, 2);
@@ -508,10 +508,10 @@ mod tests {
         assert_eq!(r["unplaced"], 1);
         assert_eq!(r["files"][0]["dest"], "rushs/P1000002.MOV");
         // No camera in these fake files: the source's name goes first.
-        assert!(r["folder"].as_str().unwrap().starts_with("betty-core-rushes-"));
+        assert!(r["folder"].as_str().unwrap().starts_with("betty_core_rushes_"));
         e.cameras[1] = Some("Sony_ILME-FX3".into());
         let r = e.run("copy.plan", json!({ "project": "", "dests": [root.join("out")] })).unwrap();
-        assert!(r["folder"].as_str().unwrap().starts_with("Sony_ILME-FX3_20"));
+        assert!(r["folder"].as_str().unwrap().starts_with("sony_ilme_fx3_20"));
         // The switches do not fight the structure: video off changes nothing here.
         e.run("options.set", json!({ "video": false })).unwrap();
         let r = e.run("copy.plan", json!({ "project": "" })).unwrap();

@@ -5,7 +5,7 @@ use crate::{CommandError, Engine};
 use betty_copy::{Item, Job};
 use betty_detect::{Scan, ScannedFile};
 use betty_media::{photo_format, MediaKind};
-use betty_structure::{clean_name, route_in, FileFacts, FolderId, Rule, Structure};
+use betty_structure::{clean_name, route_in, snake, FileFacts, FolderId, Rule, Structure};
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -126,14 +126,15 @@ pub fn place(c: &Ctx, i: usize) -> (PathBuf, Option<FolderId>) {
     let facts = facts(c, owner);
     let (segments, folder) = route_in(c.s, &facts);
     let fr = c.opts.lang == "fr";
+    // Folders are written in snake_case; the file keeps its own name.
     let mut rel: PathBuf = if folder.is_none() {
-        segments.iter().map(|x| base_name(x, fr)).collect()
+        segments.iter().map(|x| snake(base_name(x, fr))).collect()
     } else {
-        segments.iter().collect()
+        segments.iter().map(|x| snake(x)).collect()
     };
     if c.opts.by_camera {
         if let Some(cam) = &facts.camera {
-            rel.push(cam);
+            rel.push(snake(cam));
         }
     }
     if let Some(name) = f.path.file_name() {
@@ -212,11 +213,11 @@ pub struct LastCopy {
 /// three cards copied one after the other are told apart at a glance.
 fn stamped(name: &str, camera: Option<&str>) -> Result<String, CommandError> {
     let now = Local::now().format("%Y-%m-%d_%Hh%M").to_string();
-    Ok(match (name.trim(), camera) {
+    Ok(snake(&match (name.trim(), camera) {
         ("", None) => now,
         ("", Some(cam)) => format!("{cam}_{now}"),
         (n, _) => format!("{}_{now}", clean_name(n)?),
-    })
+    }))
 }
 
 /// What a copy comes from: the camera of its files, `Multi` for several,
@@ -274,7 +275,7 @@ impl Engine {
                 Item { src: scan.root.join(&f.path), rel: project.join(rel), size: f.size }
             })
             .collect();
-        let dirs = s.dirs().into_iter().map(|d| project.join(d.iter().collect::<PathBuf>())).collect();
+        let dirs = s.dirs().into_iter().map(|d| project.join(d.iter().map(|x| snake(x)).collect::<PathBuf>())).collect();
         self.last = Some(LastCopy { name: a.project.trim().to_string(), folder: project.clone(), dests: a.dests.clone(), done: false });
         Ok(Job { items, dests: a.dests, project, dirs })
     }

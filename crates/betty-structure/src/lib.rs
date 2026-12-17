@@ -277,6 +277,36 @@ impl Structure {
 }
 
 /// Folder names must be valid on both macOS and Windows.
+/// Folder names as Betty writes them on disk: snake_case, no accents, no
+/// spaces ("Vidéo" → "video", "Panasonic_DC-S1M2" → "panasonic_dc_s1m2"),
+/// safe on macOS, Windows, Linux and network drives. Files keep their name.
+pub fn snake(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars().flat_map(char::to_lowercase) {
+        let plain = match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => "a",
+            'æ' => "ae",
+            'ç' => "c",
+            'è' | 'é' | 'ê' | 'ë' => "e",
+            'ì' | 'í' | 'î' | 'ï' => "i",
+            'ñ' => "n",
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' => "o",
+            'œ' => "oe",
+            'ù' | 'ú' | 'û' | 'ü' => "u",
+            'ý' | 'ÿ' => "y",
+            'ß' => "ss",
+            c if c.is_ascii_alphanumeric() => {
+                out.push(c);
+                continue;
+            }
+            _ => "_",
+        };
+        out.push_str(plain);
+    }
+    let parts: Vec<&str> = out.split('_').filter(|p| !p.is_empty()).collect();
+    if parts.is_empty() { "_".to_string() } else { parts.join("_") }
+}
+
 pub fn clean_name(name: &str) -> Result<String, Error> {
     let n = name.trim();
     let bad = |c: char| matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control();
@@ -289,6 +319,16 @@ pub fn clean_name(name: &str) -> Result<String, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folder_names_are_snake_case() {
+        assert_eq!(snake("Vidéo"), "video");
+        assert_eq!(snake("Panasonic_DC-S1M2"), "panasonic_dc_s1m2");
+        assert_eq!(snake("Cérémonie / Église"), "ceremonie_eglise");
+        assert_eq!(snake("2026-12-17_23h55"), "2026_12_17_23h55");
+        assert_eq!(snake("Mixpre-6 II"), "mixpre_6_ii");
+        assert_eq!(snake("  "), "_");
+    }
 
     #[test]
     fn add_move_remove() {
