@@ -29,4 +29,4 @@ export type MediaFile = {
 export type Group = { start: number; end: number; files: string[] };
 
 export type PlanFile = { source: string; dest: string; size: number; kind: string; modified: number | null };
-export type Plan = { project: string; folder: string; resume: boolean; last: { folder: string; done: boolean } | null; count: number; bytes: number; files: PlanFile[]; skipped: number; excluded: number };
+export type Plan = { project: string; folder: string; unplaced: number; resume: boolean; last: { folder: string; done: boolean } | null; count: number; bytes: number; files: PlanFile[]; skipped: number; excluded: number };

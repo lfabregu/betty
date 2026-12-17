@@ -99,6 +99,7 @@
       {#if session.plan}
         <span class="strong">{t('summary.files', { n: session.plan.count, size: bytes(session.plan.bytes) })}</span>
         {#if session.plan.excluded}<span class="muted">{t('summary.excluded', { n: session.plan.excluded })}</span>{/if}
+        {#if session.plan.unplaced}<span class="muted">{t('summary.unplaced', { n: session.plan.unplaced })}</span>{/if}
         {#if dests.length}<span class="muted">{t(dests.length > 1 ? 'copy.twoDest' : 'copy.oneDest')} · xxHash64</span>{/if}
       {/if}
       <span class="spacer"></span>

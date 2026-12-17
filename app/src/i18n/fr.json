@@ -173,5 +173,7 @@
   "copy.resume": "Reprendre la copie",
   "copy.replace": "Remplacer le dernier dérush",
   "copy.replaceConfirm": "Supprimer {name} et recopier ?",
-  "kinds": "À copier"
+  "kinds": "À copier",
+  "summary.unplaced": "{n} hors structure, non copiés",
+  "summary.unplaced.one": "{n} hors structure, non copié"
 }

@@ -5,7 +5,7 @@ use crate::{CommandError, Engine};
 use betty_copy::{Item, Job};
 use betty_detect::{Scan, ScannedFile};
 use betty_media::{photo_format, MediaKind};
-use betty_structure::{clean_name, route_in, FileFacts, FolderId, Structure};
+use betty_structure::{clean_name, route_in, FileFacts, FolderId, Rule, Structure};
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -142,6 +142,14 @@ pub fn place(c: &Ctx, i: usize) -> (PathBuf, Option<FolderId>) {
     (rel, folder)
 }
 
+/// When the structure sorts by type or field, only files that have a
+/// folder in it are copied (a preset with just "Rushes · videos" copies the
+/// videos). With no sorting folder, everything goes to the base folders.
+pub fn placed(c: &Ctx, i: usize) -> bool {
+    let sorts = c.s.folders.iter().any(|f| matches!(f.rule, Rule::Match(_) | Rule::SplitBy(_)));
+    !sorts || place(c, i).1.is_some()
+}
+
 /// Files that will be copied, with where each one goes.
 pub fn routes(c: &Ctx, a: &PlanArgs) -> Vec<(usize, PathBuf)> {
     let (scan, s) = (c.scan, c.s);
@@ -154,6 +162,7 @@ pub fn routes(c: &Ctx, a: &PlanArgs) -> Vec<(usize, PathBuf)> {
             MediaKind::Other => a.other,
             _ => !excluded(f),
         })
+        .filter(|(i, _)| placed(c, *i))
         .map(|(i, _)| (i, place(c, i).0))
         .collect()
 }
@@ -164,7 +173,7 @@ pub fn counts(c: &Ctx) -> BTreeMap<FolderId, usize> {
     let (scan, s) = (c.scan, c.s);
     let mut out = BTreeMap::new();
     for (i, f) in scan.files.iter().enumerate() {
-        if !is_media(f) || s.excluded.contains(&key(f)) || !c.opts.wants(f.kind) {
+        if !is_media(f) || s.excluded.contains(&key(f)) || !c.opts.wants(f.kind) || !placed(c, i) {
             continue;
         }
         if let (_, Some(folder)) = place(c, i) {
@@ -188,9 +197,27 @@ pub struct LastCopy {
 }
 
 /// `YYYY-MM-DD_HHhMM` at the time of the copy, then the name if any.
-fn stamped(name: &str) -> Result<String, CommandError> {
+/// `<name>_YYYY-MM-DD_HHhMM` at the time of the copy. Without a name, the
+/// camera goes first (`Panasonic_DC-S1M2_…`, `Multi_…` for several), so
+/// three cards copied one after the other are told apart at a glance.
+fn stamped(name: &str, camera: Option<&str>) -> Result<String, CommandError> {
     let now = Local::now().format("%Y-%m-%d_%Hh%M").to_string();
-    Ok(if name.trim().is_empty() { now } else { format!("{now}_{}", clean_name(name)?) })
+    Ok(match (name.trim(), camera) {
+        ("", None) => now,
+        ("", Some(cam)) => format!("{cam}_{now}"),
+        (n, _) => format!("{}_{now}", clean_name(n)?),
+    })
+}
+
+/// The camera of the files a copy takes: its name, `Multi` for several.
+fn copy_camera(c: &Ctx, a: &PlanArgs) -> Option<String> {
+    let cams: std::collections::BTreeSet<&str> =
+        routes(c, a).iter().filter_map(|(i, _)| c.cameras.get(*i)?.as_deref()).collect();
+    match cams.len() {
+        0 => None,
+        1 => cams.into_iter().next().map(str::to_string),
+        _ => Some("Multi".into()),
+    }
 }
 
 impl Engine {
@@ -203,7 +230,8 @@ impl Engine {
                 return Ok((l.folder.clone(), true));
             }
         }
-        let name = stamped(&a.project)?;
+        let camera = self.ctx().ok().and_then(|c| copy_camera(&c, a));
+        let name = stamped(&a.project, camera.as_deref())?;
         Ok((PathBuf::from(betty_copy::free_project(&a.dests, &name)), false))
     }
 

@@ -173,5 +173,7 @@
   "copy.resume": "Resume copy",
   "copy.replace": "Replace last copy",
   "copy.replaceConfirm": "Delete {name} and copy again?",
-  "kinds": "To copy"
+  "kinds": "To copy",
+  "summary.unplaced": "{n} not in the structure, not copied",
+  "summary.unplaced.one": "{n} not in the structure, not copied"
 }

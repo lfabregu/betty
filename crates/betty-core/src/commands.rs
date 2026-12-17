@@ -126,7 +126,7 @@ fn files(e: &mut Engine, _: Value) -> Result<Value, CommandError> {
                 "kind": f.kind,
                 "size": f.size,
                 "modified": f.modified,
-                "excluded": s.excluded.contains(&key) || !c.opts.wants(f.kind),
+                "excluded": s.excluded.contains(&key) || !c.opts.wants(f.kind) || !crate::plan::placed(&c, i),
                 "moment": s.moments.get(&key),
                 "dest": dest.parent().map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default(),
                 "sidecars": sidecars.iter().filter(|&&m| m == i).count(),
@@ -272,6 +272,18 @@ fn plan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
     let scan = c.scan;
     let project = betty_structure::clean_name(&a.project).unwrap_or_default();
     let routes = crate::plan::routes(&c, &a);
+    // Media left out because the structure has no folder for them.
+    let unplaced = scan
+        .files
+        .iter()
+        .enumerate()
+        .filter(|(i, f)| {
+            crate::plan::is_media(f)
+                && c.opts.wants(f.kind)
+                && !c.s.excluded.contains(&crate::plan::key(f))
+                && !crate::plan::placed(&c, *i)
+        })
+        .count();
     let mut bytes = 0;
     let files: Vec<Value> = routes
         .iter()
@@ -293,7 +305,7 @@ fn plan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
         Err(_) => (String::new(), false),
     };
     let last = e.last.as_ref().map(|l| json!({ "folder": l.folder, "done": l.done }));
-    Ok(json!({ "project": project, "folder": folder, "resume": resume, "last": last, "count": files.len(), "bytes": bytes, "files": files, "skipped": if a.other { 0 } else { scan.totals.other },
+    Ok(json!({ "project": project, "folder": folder, "resume": resume, "last": last, "count": files.len(), "unplaced": unplaced, "bytes": bytes, "files": files, "skipped": if a.other { 0 } else { scan.totals.other },
         "excluded": e.editor.structure().excluded.len() }))
 }
 
@@ -345,16 +357,18 @@ mod tests {
         assert_eq!(r["counts"]["1"], 1);
         assert_eq!(r["moments"][0], "Ceremony");
 
-        // Left out of the copy, then back after undo.
-        e.run("structure.apply", json!({ "op": "include", "files": ["DCIM/100_PANA/P1000002.MOV"], "include": false })).unwrap();
+        // The structure has no place for the video: only the photo is copied.
         assert_eq!(e.run("copy.plan", json!({ "project": "x" })).unwrap()["count"], 1);
+        // Left out of the copy, then back after undo.
+        e.run("structure.apply", json!({ "op": "include", "files": ["DCIM/100_PANA/P1000001.RW2"], "include": false })).unwrap();
+        assert_eq!(e.run("copy.plan", json!({ "project": "x" })).unwrap()["count"], 0);
         e.run("structure.undo", Value::Null).unwrap();
-        assert_eq!(e.run("copy.plan", json!({ "project": "x" })).unwrap()["count"], 2);
+        assert_eq!(e.run("copy.plan", json!({ "project": "x" })).unwrap()["count"], 1);
         assert_eq!(e.run("moments.groups", Value::Null).unwrap().as_array().unwrap().len(), 1);
         e.run("structure.clear", Value::Null).unwrap();
         let job = e.copy_job(json!({ "project": "2026-06-14_Test", "dests": ["/tmp/w"] })).unwrap();
         let rel = job.items[1].rel.to_string_lossy().replace('\\', "/");
-        assert!(rel.starts_with("20") && rel.ends_with("_2026-06-14_Test/Video/P1000002.MOV"), "{rel}");
+        assert!(rel.starts_with("2026-06-14_Test_20") && rel.ends_with("/Video/P1000002.MOV"), "{rel}");
         assert!(e.copy_job(json!({ "project": "a/b", "dests": ["/tmp/w"] })).is_err());
     }
 
@@ -420,7 +434,7 @@ mod tests {
         let plan = e.run("copy.plan", args.clone()).unwrap();
         let first = copy(&mut e, args.clone());
         assert_eq!(plan["folder"], first.to_string_lossy().as_ref());
-        assert!(first.to_string_lossy().ends_with("_Test"));
+        assert!(first.to_string_lossy().starts_with("Test_20"));
         // Copying again: a new folder, the first one is untouched.
         let second = copy(&mut e, args.clone());
         assert_ne!(first, second);
@@ -457,5 +471,28 @@ mod tests {
         let r = e.run("copy.plan", json!({ "project": "x" })).unwrap();
         assert_eq!(r["count"], 1);
         assert_eq!(r["files"][0]["kind"], "video");
+    }
+
+    #[test]
+    fn a_structure_copies_only_what_it_holds_and_names_the_camera() {
+        let root = std::env::temp_dir().join(format!("betty-core-rushes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for p in ["DCIM/100_PANA/P1000001.RW2", "DCIM/100_PANA/P1000002.MOV"] {
+            let p = root.join(p);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"x").unwrap();
+        }
+        let mut e = Engine::new();
+        e.run("card.scan", json!({ "path": root })).unwrap();
+        e.run("structure.apply", json!({ "op": "add", "name": "rushs", "parent": null, "rule": { "type": "match", "by": "kind", "kind": "video" } })).unwrap();
+        let r = e.run("copy.plan", json!({ "project": "", "dests": [root.join("out")] })).unwrap();
+        assert_eq!(r["count"], 1);
+        assert_eq!(r["unplaced"], 1);
+        assert_eq!(r["files"][0]["dest"], "rushs/P1000002.MOV");
+        // No camera in these fake files: the folder is the time alone.
+        assert_eq!(r["folder"].as_str().unwrap().len(), 16);
+        e.cameras[1] = Some("Sony_ILME-FX3".into());
+        let r = e.run("copy.plan", json!({ "project": "", "dests": [root.join("out")] })).unwrap();
+        assert!(r["folder"].as_str().unwrap().starts_with("Sony_ILME-FX3_20"));
     }
 }

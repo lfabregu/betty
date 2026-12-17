@@ -26,7 +26,7 @@
         <dt>{t('meta.shot')}</dt><dd>{dateTime(f.modified)}</dd>
         <dt>{t('meta.size')}</dt><dd>{bytes(f.size + (twin?.size ?? 0))}</dd>
         <dt>{t('meta.moment')}</dt><dd>{f.moment ?? '—'}</dd>
-        <dt>{t('meta.folder')}</dt><dd class="accent">{f.dest}</dd>
+        <dt>{t('meta.folder')}</dt><dd class="accent">{f.excluded ? '—' : f.dest}</dd>
         <dt>{t('meta.copy')}</dt><dd class:off={f.excluded}>{f.excluded ? t('meta.excluded') : t('meta.included')}</dd>
         <dt>{t('meta.card')}</dt><dd class="path" title={f.key}>{f.key}</dd>
       </dl>
