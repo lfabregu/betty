@@ -29,7 +29,7 @@ fn text(lang: &str, key: &str) -> &'static str {
     match key {
         "none" => if fr { "Aucun support branché" } else { "No drive plugged in" },
         "drives" => if fr { "Ouvrir dans Betty" } else { "Open in Betty" },
-        "quick" => if fr { "Dérush rapide…" } else { "Quick offload…" },
+        "quick" => if fr { "Menu rapide…" } else { "Quick menu…" },
         "open" => if fr { "Afficher Betty" } else { "Show Betty" },
         "login" => if fr { "Lancer à l'ouverture de session" } else { "Open at login" },
         _ => if fr { "Quitter Betty" } else { "Quit Betty" },
@@ -133,7 +133,7 @@ pub fn open_quick(app: &AppHandle) {
     }
     let fr = app.state::<Mutex<Engine>>().lock().map(|e| e.lang() == "fr").unwrap_or(false);
     let builder = tauri::WebviewWindowBuilder::new(app, "quick", tauri::WebviewUrl::App("index.html#quick".into()))
-        .title(if fr { "Dérush rapide" } else { "Quick offload" })
+        .title(if fr { "Menu rapide" } else { "Quick menu" })
         .inner_size(420.0, 560.0)
         .min_inner_size(380.0, 480.0)
         .background_color(tauri::window::Color(0x16, 0x16, 0x16, 0xff))

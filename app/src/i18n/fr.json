@@ -180,7 +180,7 @@
   "eject": "Éjecter",
   "eject.busy": "Éjection…",
   "eject.failed": "Impossible d'éjecter : le disque est utilisé.",
-  "quick.title": "Dérush rapide",
+  "quick.title": "Menu rapide",
   "quick.dest": "Copier vers",
   "quick.full": "Ouvrir Betty complète",
   "quick.done": "Copie vérifiée",
@@ -190,5 +190,5 @@
   "quick.show": "Afficher le dossier",
   "quick.ejected": "Carte éjectée, tu peux la retirer.",
   "action.close": "Fermer",
-  "quick.menu": "Dérush rapide…"
+  "quick.menu": "Menu rapide…"
 }

@@ -26,6 +26,8 @@
   let dest = $state('');
   let plan = $state<Plan | null>(null);
   let kinds = $state({ photo: true, video: true, audio: true });
+  const all = $derived(kinds.photo && kinds.video && kinds.audio);
+  const setAll = (on: boolean) => (kinds.photo = kinds.video = kinds.audio = on);
   let busy = $state(false);
   let error = $state('');
   let ejected = $state(false);
@@ -158,6 +160,8 @@
     </section>
 
     <section class="kinds">
+      <Toggle bind:checked={() => all, setAll} label={t('kinds.all')} disabled={copy.running} />
+      <hr />
       <Toggle bind:checked={kinds.photo} label={t('filter.photo')} disabled={copy.running} />
       <Toggle bind:checked={kinds.video} label={t('filter.video')} disabled={copy.running} />
       <Toggle bind:checked={kinds.audio} label={t('filter.audio')} disabled={copy.running} />
@@ -213,6 +217,7 @@
   main { flex: 1; min-height: 0; overflow: auto; padding: 8px 18px; display: flex; flex-direction: column; gap: 18px; }
   section { display: flex; flex-direction: column; gap: 8px; }
   .kinds { gap: 6px; }
+  hr { border: none; border-top: 1px solid var(--line); margin: 2px 0; width: 100%; }
   .pick {
     display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
     background: #262626; border: none; border-radius: 10px; padding: 10px 12px; min-width: 0;
