@@ -179,5 +179,16 @@
   "kinds.byStructure": "Set by the structure",
   "eject": "Eject",
   "eject.busy": "Ejecting…",
-  "eject.failed": "Could not eject: the drive is in use."
+  "eject.failed": "Could not eject: the drive is in use.",
+  "quick.title": "Quick offload",
+  "quick.dest": "Copy to",
+  "quick.full": "Open full Betty",
+  "quick.done": "Copy verified",
+  "quick.failed": "{n} files failed",
+  "quick.stopped": "Copy stopped",
+  "quick.eject": "Eject the card",
+  "quick.show": "Show folder",
+  "quick.ejected": "Card ejected, you can pull it out.",
+  "action.close": "Close",
+  "quick.menu": "Quick offload…"
 }

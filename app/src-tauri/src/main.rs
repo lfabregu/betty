@@ -13,9 +13,22 @@ use serde_json::Value;
 use std::sync::Mutex;
 use tauri::Manager;
 
+/// The quick dérush window has its own engine: it never touches the
+/// structure or the card open in the full window.
+pub struct Quick(pub Mutex<Engine>);
+
+/// The engine of the window that calls.
+pub fn engine_of<'a>(app: &'a tauri::AppHandle, label: &str) -> &'a Mutex<Engine> {
+    if label == "quick" {
+        &app.state::<Quick>().inner().0
+    } else {
+        app.state::<Mutex<Engine>>().inner()
+    }
+}
+
 #[tauri::command]
-async fn run(engine: tauri::State<'_, Mutex<Engine>>, name: String, args: Value) -> Result<Value, String> {
-    engine
+async fn run(app: tauri::AppHandle, window: tauri::Window, name: String, args: Value) -> Result<Value, String> {
+    engine_of(&app, window.label())
         .lock()
         .map_err(|_| "engine unavailable".to_string())?
         .run(&name, args)
@@ -34,6 +47,11 @@ fn main() {
             // quitting, unlike the session itself.
             let dir = app.path().app_config_dir()?.join("presets");
             app.manage(Mutex::new(Engine::with_presets_dir(dir)));
+            app.manage(Quick(Mutex::new(Engine::new())));
+            #[cfg(debug_assertions)]
+            if std::env::var_os("BETTY_OPEN_QUICK").is_some() {
+                tray::open_quick(app.handle());
+            }
             #[cfg(target_os = "macos")]
             {
                 let menu = tray::app_menu(app.handle())?;
@@ -60,7 +78,7 @@ fn main() {
             }
         })
         .manage(copy::CopyState::default())
-        .invoke_handler(tauri::generate_handler![run, copy::copy_start, copy::copy_cancel, thumbs::thumb, uninstall::uninstall])
+        .invoke_handler(tauri::generate_handler![run, copy::copy_start, copy::copy_cancel, thumbs::thumb, uninstall::uninstall, tray::full_betty, tray::quick_offload])
         .build(tauri::generate_context!())
         .expect("failed to start Betty")
         .run(|app, event| {

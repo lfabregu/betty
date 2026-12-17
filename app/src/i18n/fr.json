@@ -179,5 +179,16 @@
   "kinds.byStructure": "Défini par la structure",
   "eject": "Éjecter",
   "eject.busy": "Éjection…",
-  "eject.failed": "Impossible d'éjecter : le disque est utilisé."
+  "eject.failed": "Impossible d'éjecter : le disque est utilisé.",
+  "quick.title": "Dérush rapide",
+  "quick.dest": "Copier vers",
+  "quick.full": "Ouvrir Betty complète",
+  "quick.done": "Copie vérifiée",
+  "quick.failed": "{n} fichiers en échec",
+  "quick.stopped": "Copie arrêtée",
+  "quick.eject": "Éjecter la carte",
+  "quick.show": "Afficher le dossier",
+  "quick.ejected": "Carte éjectée, tu peux la retirer.",
+  "action.close": "Fermer",
+  "quick.menu": "Dérush rapide…"
 }

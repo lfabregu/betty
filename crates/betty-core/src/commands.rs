@@ -507,8 +507,8 @@ mod tests {
         assert_eq!(r["count"], 1);
         assert_eq!(r["unplaced"], 1);
         assert_eq!(r["files"][0]["dest"], "rushs/P1000002.MOV");
-        // No camera in these fake files: the folder is the time alone.
-        assert_eq!(r["folder"].as_str().unwrap().len(), 16);
+        // No camera in these fake files: the source's name goes first.
+        assert!(r["folder"].as_str().unwrap().starts_with("betty-core-rushes-"));
         e.cameras[1] = Some("Sony_ILME-FX3".into());
         let r = e.run("copy.plan", json!({ "project": "", "dests": [root.join("out")] })).unwrap();
         assert!(r["folder"].as_str().unwrap().starts_with("Sony_ILME-FX3_20"));

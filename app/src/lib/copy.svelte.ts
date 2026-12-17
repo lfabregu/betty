@@ -1,7 +1,10 @@
 // Copy session as seen by the interface: start, cancel, and the events
 // the shell streams back. The copy itself runs in the engine.
 import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+
+// Copy events go to the window that started the copy only.
+const listen = getCurrentWebviewWindow().listen.bind(getCurrentWebviewWindow());
 
 export type Progress = {
   filesDone: number; filesTotal: number; bytesDone: number; bytesTotal: number;

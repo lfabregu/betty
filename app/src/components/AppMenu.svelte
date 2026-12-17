@@ -31,6 +31,8 @@
   </button>
   {#if open}
     <div class="menu" role="menu">
+      <button role="menuitem" onclick={() => { open = false; invoke('quick_offload'); }}>{t('quick.menu')}</button>
+      <hr />
       <button role="menuitem" onclick={checkNow}>{t('update.check')}</button>
       <hr />
       <button role="menuitem" class="danger" onclick={uninstall}>{t('uninstall.title')}…</button>

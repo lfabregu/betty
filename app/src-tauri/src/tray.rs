@@ -29,6 +29,7 @@ fn text(lang: &str, key: &str) -> &'static str {
     match key {
         "none" => if fr { "Aucun support branché" } else { "No drive plugged in" },
         "drives" => if fr { "Ouvrir dans Betty" } else { "Open in Betty" },
+        "quick" => if fr { "Dérush rapide…" } else { "Quick offload…" },
         "open" => if fr { "Afficher Betty" } else { "Show Betty" },
         "login" => if fr { "Lancer à l'ouverture de session" } else { "Open at login" },
         _ => if fr { "Quitter Betty" } else { "Quit Betty" },
@@ -41,6 +42,8 @@ fn name(p: &std::path::Path) -> String {
 
 fn menu(app: &AppHandle, s: &Seen) -> tauri::Result<Menu<tauri::Wry>> {
     let m = Menu::new(app)?;
+    m.append(&MenuItem::with_id(app, "quick", text(&s.lang, "quick"), true, None::<&str>)?)?;
+    m.append(&PredefinedMenuItem::separator(app)?)?;
     if s.drives.is_empty() {
         m.append(&MenuItem::with_id(app, "none", text(&s.lang, "none"), false, None::<&str>)?)?;
     } else {
@@ -120,6 +123,29 @@ pub fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     Menu::with_items(app, &[&betty, &edit, &window])
 }
 
+/// The small "copy the whole card" window. One at a time.
+pub fn open_quick(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("quick") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    let fr = app.state::<Mutex<Engine>>().lock().map(|e| e.lang() == "fr").unwrap_or(false);
+    let builder = tauri::WebviewWindowBuilder::new(app, "quick", tauri::WebviewUrl::App("index.html#quick".into()))
+        .title(if fr { "Dérush rapide" } else { "Quick offload" })
+        .inner_size(420.0, 560.0)
+        .min_inner_size(380.0, 480.0)
+        .background_color(tauri::window::Color(0x16, 0x16, 0x16, 0xff))
+        .disable_drag_drop_handler()
+        .center();
+    #[cfg(target_os = "macos")]
+    let builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    if let Ok(w) = builder.build() {
+        let _ = w.set_focus();
+    }
+}
+
 pub fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
@@ -157,6 +183,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
             let id = event.id().as_ref();
             match id {
                 "open" => show_main(app),
+                "quick" => open_quick(app),
                 "quit" => quit(app),
                 "login" => {
                     let auto = app.autolaunch();
@@ -165,7 +192,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
                 _ => {
                     if let Some(path) = id.strip_prefix("drive:") {
                         show_main(app);
-                        let _ = app.emit("source-open", path);
+                        let _ = app.emit_to("main", "source-open", path);
                     }
                 }
             }
@@ -188,4 +215,18 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
         }
     });
     Ok(())
+}
+
+/// From the quick window: open the full Betty, on that source if one is chosen.
+#[tauri::command]
+pub fn full_betty(app: AppHandle, source: Option<String>) {
+    show_main(&app);
+    if let Some(path) = source {
+        let _ = app.emit_to("main", "source-open", path);
+    }
+}
+
+#[tauri::command]
+pub fn quick_offload(app: AppHandle) {
+    open_quick(&app);
 }

@@ -1,12 +1,11 @@
 // Runs a copy on its own thread so the engine stays free, and streams
 // progress to the interface as `copy-progress` / `copy-done` events.
 
-use betty_core::Engine;
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 
 #[derive(Default)]
 pub struct CopyState {
@@ -15,7 +14,9 @@ pub struct CopyState {
 }
 
 #[tauri::command]
-pub fn copy_start(app: AppHandle, engine: State<'_, Mutex<Engine>>, copy: State<'_, CopyState>, args: Value) -> Result<Value, String> {
+pub fn copy_start(app: AppHandle, window: tauri::Window, copy: State<'_, CopyState>, args: Value) -> Result<Value, String> {
+    let label = window.label().to_string();
+    let engine = crate::engine_of(&app, &label);
     if copy.running.swap(true, Ordering::SeqCst) {
         return Err("a copy is already running".into());
     }
@@ -35,17 +36,17 @@ pub fn copy_start(app: AppHandle, engine: State<'_, Mutex<Engine>>, copy: State<
         let result = betty_copy::run(&job, &cancel, |p| {
             if last.elapsed() >= Duration::from_millis(100) || p.work_done == p.work_total {
                 last = Instant::now();
-                let _ = app.emit("copy-progress", p);
+                let _ = app.emit_to(&label, "copy-progress", p);
             }
         });
         // A verified copy is done; any other is resumed by the next one.
-        if let Ok(mut e) = app.state::<Mutex<Engine>>().lock() {
+        if let Ok(mut e) = crate::engine_of(&app, &label).lock() {
             e.copy_finished(result.as_ref().is_ok_and(|r| r.ok()));
         }
         running.store(false, Ordering::SeqCst);
         let _ = match result {
-            Ok(r) => app.emit("copy-done", r),
-            Err(e) => app.emit("copy-error", e.to_string()),
+            Ok(r) => app.emit_to(&label, "copy-done", r),
+            Err(e) => app.emit_to(&label, "copy-error", e.to_string()),
         };
     });
     Ok(serde_json::json!({ "files": files }))

@@ -219,12 +219,16 @@ fn stamped(name: &str, camera: Option<&str>) -> Result<String, CommandError> {
     })
 }
 
-/// The camera of the files a copy takes: its name, `Multi` for several.
+/// What a copy comes from: the camera of its files, `Multi` for several,
+/// else the source's own name (a MixPre, a drive), cleaned for a folder.
 fn copy_camera(c: &Ctx, a: &PlanArgs) -> Option<String> {
     let cams: std::collections::BTreeSet<&str> =
         routes(c, a).iter().filter_map(|(i, _)| c.cameras.get(*i)?.as_deref()).collect();
     match cams.len() {
-        0 => None,
+        0 => {
+            let name = c.scan.root.file_name()?.to_string_lossy().replace(' ', "_");
+            clean_name(&name).ok()
+        }
         1 => cams.into_iter().next().map(str::to_string),
         _ => Some("Multi".into()),
     }
