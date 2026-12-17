@@ -1,7 +1,7 @@
 <script lang="ts">
   import Tile from './Tile.svelte';
   import SelectionBar from './SelectionBar.svelte';
-  import { session, select, tiles } from '../lib/session.svelte';
+  import { session, select, tiles, clearOnEmpty } from '../lib/session.svelte';
   import { t } from '../lib/i18n.svelte';
 
   type Filter = 'all' | 'photo' | 'video' | 'audio';
@@ -46,7 +46,8 @@
     <span class="muted hint">{t('browser.hint')}</span>
     <input type="range" min="96" max="320" bind:value={size} aria-label={t('browser.size')} />
   </div>
-  <div class="grid" style:--tile="{size}px">
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="grid" style:--tile="{size}px" onclick={clearOnEmpty}>
     {#each shown as tile (tile.key)}
       <Tile {tile} label={tile.name} onpick={(e) => select(tile.key, e, order)} />
     {/each}

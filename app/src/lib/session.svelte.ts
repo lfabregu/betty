@@ -72,6 +72,12 @@ export async function openSource(path: string) {
   await setScan(await run<ScanResult>('card.scan', { path }));
 }
 
+/** A click on empty space (not on a tile or a control) clears the selection. */
+export function clearOnEmpty(e: MouseEvent) {
+  if ((e.target as HTMLElement).closest('.tile, button, input, a, [role="menu"]')) return;
+  session.selected = new Set();
+}
+
 /** Click, ⌘-click and ⇧-click selection over an ordered list of keys. */
 export function select(key: string, e: MouseEvent, order: string[]) {
   const sel = new Set(session.selected);

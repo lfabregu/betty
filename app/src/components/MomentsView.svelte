@@ -3,7 +3,7 @@
   import Tile from './Tile.svelte';
   import SelectionBar from './SelectionBar.svelte';
   import { run, type Group } from '../lib/engine';
-  import { session, select, tiles, addMoment, assign } from '../lib/session.svelte';
+  import { session, select, tiles, addMoment, assign, clearOnEmpty } from '../lib/session.svelte';
   import { t } from '../lib/i18n.svelte';
   import { clock, day } from '../lib/time';
 
@@ -100,7 +100,13 @@
     await addMoment(newMoment.trim(), session.selected);
     newMoment = '';
   }
+
+  function onkeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape' && !(e.target as HTMLElement).closest('input, textarea')) session.selected = new Set();
+  }
 </script>
+
+<svelte:window {onkeydown} />
 
 <div class="layout">
   <main class="panel center">
@@ -138,7 +144,8 @@
         <button class="btn" onclick={acceptAll} disabled={!blocks.some((b) => b.tiles.some((x) => !x.moment))}>{t('moments.acceptAll')}</button>
       </div>
 
-      <div class="groups">
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <div class="groups" onclick={clearOnEmpty}>
         {#each blocks as b (b.start)}
           {@const m = blockMoment(b)}
           <section class="group">
