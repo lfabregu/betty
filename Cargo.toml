@@ -1,0 +1,23 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "app/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/lfabregu/betty"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+betty-media = { path = "crates/betty-media" }
+betty-structure = { path = "crates/betty-structure" }
+betty-detect = { path = "crates/betty-detect" }
+betty-core = { path = "crates/betty-core" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

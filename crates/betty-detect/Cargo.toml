@@ -1,0 +1,10 @@
+[package]
+name = "betty-detect"
+description = "Finds memory cards and scans them, read-only, for Betty"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+betty-media.workspace = true

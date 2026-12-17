@@ -1,0 +1,14 @@
+[package]
+name = "betty-core"
+description = "Betty's engine: state and named commands. Any interface drives Betty through these commands."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+betty-media.workspace = true
+betty-structure.workspace = true
+betty-detect.workspace = true

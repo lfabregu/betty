@@ -1,0 +1,14 @@
+[package]
+name = "betty-app"
+description = "Betty desktop app: a thin Tauri shell around betty-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde_json.workspace = true
+betty-core.workspace = true

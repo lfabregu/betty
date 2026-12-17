@@ -1,0 +1,69 @@
+//! Mounted volumes that could be a card.
+
+use crate::{card_kind, CardKind};
+use serde::Serialize;
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Volume {
+    pub path: PathBuf,
+    pub name: String,
+    /// `None` when the volume does not look like a card. The user can still pick it.
+    pub card: Option<CardKind>,
+}
+
+/// Lists mounted volumes except the system disk.
+pub fn list_volumes() -> Vec<Volume> {
+    candidates()
+        .into_iter()
+        .filter(|p| p.is_dir())
+        .map(|path| Volume {
+            name: display_name(&path),
+            card: card_kind(&path),
+            path,
+        })
+        .collect()
+}
+
+fn display_name(path: &std::path::Path) -> String {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| path.display().to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn candidates() -> Vec<PathBuf> {
+    std::fs::read_dir("/Volumes")
+        .map(|d| {
+            d.flatten()
+                // The startup disk is a symlink to "/" in /Volumes.
+                .filter(|e| e.file_type().map(|t| !t.is_symlink()).unwrap_or(false))
+                .map(|e| e.path())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[cfg(target_os = "windows")]
+fn candidates() -> Vec<PathBuf> {
+    let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()).to_ascii_uppercase();
+    (b'A'..=b'Z')
+        .map(|l| format!("{}:", l as char))
+        .filter(|d| *d != system)
+        .map(|d| PathBuf::from(format!("{d}\\")))
+        .collect()
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn candidates() -> Vec<PathBuf> {
+    let user = std::env::var("USER").unwrap_or_default();
+    let user_dirs = [format!("/media/{user}"), format!("/run/media/{user}")];
+    ["/media".to_string(), user_dirs[0].clone(), user_dirs[1].clone()]
+        .iter()
+        .filter_map(|d| std::fs::read_dir(d).ok())
+        .flat_map(|d| d.flatten().map(|e| e.path()))
+        // /media/<user> is a folder of mounts, not a mount.
+        .filter(|p| !user_dirs.iter().any(|u| p.as_os_str() == u.as_str()))
+        .collect()
+}

@@ -1,0 +1,135 @@
+//! Undo, redo and clear. Every edit goes through `Editor::apply`, which
+//! keeps a snapshot of the structure before the change. A structure is a
+//! few hundred bytes, so snapshots are cheaper and safer than inverse ops.
+
+use crate::{Error, FolderId, Rule, Structure};
+use serde::{Deserialize, Serialize};
+
+const MAX_HISTORY: usize = 500;
+
+/// One edit of the structure. Serializable, so the UI sends it as data.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+pub enum Op {
+    Add { name: String, parent: Option<FolderId>, rule: Rule },
+    Rename { id: FolderId, name: String },
+    SetRule { id: FolderId, rule: Rule },
+    Remove { id: FolderId },
+    Move { id: FolderId, parent: Option<FolderId> },
+    /// Start over from an empty structure.
+    Clear,
+    /// Replace everything with a preset.
+    Load { structure: Structure },
+}
+
+#[derive(Debug, Default)]
+pub struct Editor {
+    current: Structure,
+    undo: Vec<Structure>,
+    redo: Vec<Structure>,
+}
+
+impl Editor {
+    pub fn new(start: Structure) -> Self {
+        Self { current: start, ..Default::default() }
+    }
+
+    pub fn structure(&self) -> &Structure {
+        &self.current
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    /// Applies an edit. On error nothing changes and history is untouched.
+    pub fn apply(&mut self, op: Op) -> Result<Option<FolderId>, Error> {
+        let mut next = self.current.clone();
+        let created = match op {
+            Op::Add { name, parent, rule } => Some(next.add(&name, parent, rule)?),
+            Op::Rename { id, name } => next.rename(id, &name).map(|_| None)?,
+            Op::SetRule { id, rule } => next.set_rule(id, rule).map(|_| None)?,
+            Op::Remove { id } => next.remove(id).map(|_| None)?,
+            Op::Move { id, parent } => next.move_to(id, parent).map(|_| None)?,
+            Op::Clear => {
+                next = Structure::new();
+                None
+            }
+            Op::Load { structure } => {
+                next = structure;
+                next.reindex();
+                None
+            }
+        };
+        if next != self.current {
+            self.undo.push(std::mem::replace(&mut self.current, next));
+            if self.undo.len() > MAX_HISTORY {
+                self.undo.remove(0);
+            }
+            self.redo.clear();
+        }
+        Ok(created)
+    }
+
+    pub fn undo(&mut self) -> bool {
+        match self.undo.pop() {
+            Some(prev) => {
+                self.redo.push(std::mem::replace(&mut self.current, prev));
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn redo(&mut self) -> bool {
+        match self.redo.pop() {
+            Some(next) => {
+                self.undo.push(std::mem::replace(&mut self.current, next));
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clear_then_undo_restores_everything() {
+        let mut e = Editor::default();
+        let v = e.apply(Op::Add { name: "Video".into(), parent: None, rule: Rule::Fixed }).unwrap().unwrap();
+        e.apply(Op::Add { name: "Slow".into(), parent: Some(v), rule: Rule::Fixed }).unwrap();
+        let before = e.structure().clone();
+        e.apply(Op::Clear).unwrap();
+        assert!(e.structure().is_empty());
+        assert!(e.undo());
+        assert_eq!(e.structure(), &before);
+        assert!(e.redo());
+        assert!(e.structure().is_empty());
+    }
+
+    #[test]
+    fn failed_edit_leaves_history_alone() {
+        let mut e = Editor::default();
+        assert!(e.apply(Op::Remove { id: 42 }).is_err());
+        assert!(!e.can_undo());
+        e.apply(Op::Clear).unwrap(); // no change: nothing recorded
+        assert!(!e.can_undo());
+    }
+
+    #[test]
+    fn new_edit_drops_redo() {
+        let mut e = Editor::default();
+        e.apply(Op::Add { name: "A".into(), parent: None, rule: Rule::Fixed }).unwrap();
+        e.undo();
+        assert!(e.can_redo());
+        e.apply(Op::Add { name: "B".into(), parent: None, rule: Rule::Fixed }).unwrap();
+        assert!(!e.can_redo());
+    }
+}
