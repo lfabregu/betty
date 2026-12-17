@@ -16,11 +16,13 @@ export const session = $state({
   focus: null as string | null,
   /** One sub-folder per camera in each folder. */
   byCamera: true,
+  /** Kinds of media to copy. */
+  kinds: { photo: true, video: true, audio: true },
 });
 
 /** Sorting options; the base folder names follow the language. */
 export async function setOptions(lang: string) {
-  session.model = await run<StructureState>('options.set', { byCamera: session.byCamera, lang });
+  session.model = await run<StructureState>('options.set', { byCamera: session.byCamera, lang, ...session.kinds });
   await refresh();
 }
 

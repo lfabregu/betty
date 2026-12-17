@@ -51,11 +51,29 @@ pub struct Options {
     /// Language of the base folders (Photo, Vidéo…).
     #[serde(default)]
     pub lang: String,
+    /// Kinds of media to copy; sidecars follow their clip.
+    #[serde(default = "yes")]
+    pub photo: bool,
+    #[serde(default = "yes")]
+    pub video: bool,
+    #[serde(default = "yes")]
+    pub audio: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { by_camera: true, lang: String::new() }
+        Self { by_camera: true, lang: String::new(), photo: true, video: true, audio: true }
+    }
+}
+
+impl Options {
+    pub fn wants(&self, kind: MediaKind) -> bool {
+        match kind {
+            MediaKind::Photo => self.photo,
+            MediaKind::Video => self.video,
+            MediaKind::Audio => self.audio,
+            _ => true,
+        }
     }
 }
 
@@ -127,7 +145,7 @@ pub fn place(c: &Ctx, i: usize) -> (PathBuf, Option<FolderId>) {
 /// Files that will be copied, with where each one goes.
 pub fn routes(c: &Ctx, a: &PlanArgs) -> Vec<(usize, PathBuf)> {
     let (scan, s) = (c.scan, c.s);
-    let excluded = |f: &ScannedFile| s.excluded.contains(&key(f));
+    let excluded = |f: &ScannedFile| s.excluded.contains(&key(f)) || !c.opts.wants(f.kind);
     scan.files
         .iter()
         .enumerate()
@@ -146,7 +164,7 @@ pub fn counts(c: &Ctx) -> BTreeMap<FolderId, usize> {
     let (scan, s) = (c.scan, c.s);
     let mut out = BTreeMap::new();
     for (i, f) in scan.files.iter().enumerate() {
-        if !is_media(f) || s.excluded.contains(&key(f)) {
+        if !is_media(f) || s.excluded.contains(&key(f)) || !c.opts.wants(f.kind) {
             continue;
         }
         if let (_, Some(folder)) = place(c, i) {

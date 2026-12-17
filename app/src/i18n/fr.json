@@ -172,5 +172,6 @@
   "project.placeholder": "Optionnel · horodaté à la copie",
   "copy.resume": "Reprendre la copie",
   "copy.replace": "Remplacer le dernier dérush",
-  "copy.replaceConfirm": "Supprimer {name} et recopier ?"
+  "copy.replaceConfirm": "Supprimer {name} et recopier ?",
+  "kinds": "À copier"
 }

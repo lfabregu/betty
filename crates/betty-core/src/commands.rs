@@ -126,7 +126,7 @@ fn files(e: &mut Engine, _: Value) -> Result<Value, CommandError> {
                 "kind": f.kind,
                 "size": f.size,
                 "modified": f.modified,
-                "excluded": s.excluded.contains(&key),
+                "excluded": s.excluded.contains(&key) || !c.opts.wants(f.kind),
                 "moment": s.moments.get(&key),
                 "dest": dest.parent().map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default(),
                 "sidecars": sidecars.iter().filter(|&&m| m == i).count(),
@@ -440,5 +440,22 @@ mod tests {
         let plan = e.run("copy.plan", args.clone()).unwrap();
         assert_eq!(plan["resume"], true);
         assert_eq!(copy(&mut e, args), third);
+    }
+
+    #[test]
+    fn only_videos() {
+        let root = std::env::temp_dir().join(format!("betty-core-kinds-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for p in ["DCIM/100_PANA/P1000001.RW2", "DCIM/100_PANA/P1000002.MOV"] {
+            let p = root.join(p);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"x").unwrap();
+        }
+        let mut e = Engine::new();
+        e.run("card.scan", json!({ "path": root })).unwrap();
+        e.run("options.set", json!({ "photo": false })).unwrap();
+        let r = e.run("copy.plan", json!({ "project": "x" })).unwrap();
+        assert_eq!(r["count"], 1);
+        assert_eq!(r["files"][0]["kind"], "video");
     }
 }

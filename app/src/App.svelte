@@ -2,6 +2,7 @@
   import TopBar from './components/TopBar.svelte';
   import Sources from './components/Sources.svelte';
   import Destinations from './components/Destinations.svelte';
+  import Kinds from './components/Kinds.svelte';
   import StructurePanel from './components/StructurePanel.svelte';
   import Viewer from './components/Viewer.svelte';
   import Browser from './components/Browser.svelte';
@@ -37,6 +38,7 @@
 
   $effect(() => {
     void session.byCamera;
+    void session.kinds.photo, session.kinds.video, session.kinds.audio;
     setOptions(i18n.lang);
   });
 
@@ -72,6 +74,7 @@
       <aside class="panel left">
         <Sources />
         <Destinations bind:work={session.work} bind:backup={session.backup} next={!!session.scan && !session.work} />
+        <Kinds />
       </aside>
       <main class="panel center">
         {#if session.scan}
