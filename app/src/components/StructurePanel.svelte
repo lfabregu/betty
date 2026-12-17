@@ -2,6 +2,8 @@
   import { run, type Folder, type Rule } from '../lib/engine';
   import { session, apply, clear, assign, loadStructure } from '../lib/session.svelte';
   import { t, i18n, type Key } from '../lib/i18n.svelte';
+  import { open as openFile, save as saveFile } from '@tauri-apps/plugin-dialog';
+  import Dropdown from './Dropdown.svelte';
 
   const folders = $derived(session.model.structure.folders);
   let current = $state<number | null>(null);
@@ -35,6 +37,42 @@
     saving = false;
   }
 
+  let note = $state('');
+  const flash = (text: string) => {
+    note = text;
+    setTimeout(() => note === text && (note = ''), 3000);
+  };
+
+  async function presetAction(v: string) {
+    if (v === '__save') {
+      presetName = current_?.user ? current_.name : '';
+      saving = true;
+    } else if (v === '__import') {
+      const path = await openFile({ filters: [{ name: 'Betty preset', extensions: ['json'] }] });
+      if (typeof path !== 'string') return;
+      try {
+        const r = await run<{ id: string }>('presets.import', { path });
+        await listPresets();
+        preset = r.id;
+        await loadPreset();
+        flash(t('preset.imported'));
+      } catch {
+        flash(t('preset.bad'));
+      }
+    } else if (v === '__export') {
+      const name = current_?.name ?? session.project ?? 'Preset';
+      const path = await saveFile({ defaultPath: `${name}.json`, filters: [{ name: 'Betty preset', extensions: ['json'] }] });
+      if (!path) return;
+      await run('presets.export', { id: '', path });
+      flash(t('preset.exported'));
+    } else if (v === '__delete') {
+      await deletePreset();
+    } else {
+      preset = v;
+      await loadPreset();
+    }
+  }
+
   async function deletePreset() {
     if (!current_?.user) return;
     await run('presets.delete', { id: current_.id });
@@ -43,7 +81,11 @@
   }
 
   async function loadPreset() {
-    if (!preset) return;
+    if (!preset) {
+      current = null;
+      await clear();
+      return;
+    }
     session.model = await run('presets.load', { id: preset, lang: i18n.lang });
     await loadStructure();
   }
@@ -74,8 +116,12 @@
     { id: 'jpeg', rule: { type: 'match', by: 'photoFormat', format: 'jpeg' } },
     { id: 'fixed', rule: { type: 'fixed' } },
   ];
-  const ruleId = (r: Rule) =>
-    RULES.find((x) => JSON.stringify(x.rule) === JSON.stringify(r))?.id ?? (r.type === 'match' ? 'auto' : r.type);
+  // Compare rules by content: key order differs between engine and interface.
+  const same = (a: Rule, b: Rule) => {
+    const ka = Object.keys(a) as (keyof Rule)[];
+    return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]);
+  };
+  const ruleId = (r: Rule) => RULES.find((x) => same(x.rule, r))?.id ?? (r.type === 'match' ? 'auto' : r.type);
   const chip = (r: Rule) => (r.type === 'manual' ? 'manual' : r.type === 'fixed' ? 'fixed' : 'auto');
 
   async function add(e: SubmitEvent) {
@@ -115,15 +161,19 @@
   <div class="row">
     <label class="grow">
       <span class="label">{t('preset')}</span>
-      <select class="field" bind:value={preset} onchange={loadPreset}>
-        <option value="">{t('preset.none')}</option>
-        {#each builtIn as p}<option value={p.id}>{p.name}</option>{/each}
-        {#if mine.length}
-          <optgroup label={t('preset.mine')}>
-            {#each mine as p}<option value={p.id}>{p.name}</option>{/each}
-          </optgroup>
-        {/if}
-      </select>
+      <Dropdown
+        value={preset}
+        options={[
+          { value: '', label: t('preset.none') },
+          ...builtIn.map((p) => ({ value: p.id, label: p.name })),
+          ...mine.map((p) => ({ value: p.id, label: p.name, group: t('preset.mine') })),
+          { value: '__save', label: t('preset.saveAs'), action: true, disabled: !folders.length },
+          { value: '__import', label: t('preset.import'), action: true },
+          { value: '__export', label: t('preset.export'), action: true, disabled: !folders.length },
+          ...(current_?.user ? [{ value: '__delete', label: t('preset.deleteNamed', { name: current_.name }), action: true }] : []),
+        ]}
+        onchange={presetAction}
+      />
     </label>
     <button class="btn" onclick={() => { preset = ''; current = null; clear(); }} disabled={!folders.length && !session.model.canUndo}>{t('action.clear')}</button>
   </div>
@@ -133,15 +183,17 @@
       <input class="field" autofocus placeholder={t('preset.name')} bind:value={presetName} onkeydown={(e) => e.key === 'Escape' && (saving = false)} />
       <button class="btn">{t('preset.save')}</button>
     </form>
-  {:else}
-    <div class="presetActions">
-      <button class="link" disabled={!folders.length} onclick={() => { presetName = current_?.user ? current_.name : ''; saving = true; }}>{t('preset.saveAs')}</button>
-      {#if current_?.user}<button class="link danger" onclick={deletePreset}>{t('preset.delete')}</button>{/if}
-    </div>
   {/if}
+  {#if note}<p class="note">{note}</p>{/if}
 </div>
 
-<div class="tree">
+<div
+  class="tree"
+  role="tree"
+  tabindex="-1"
+  onclick={(e) => e.target === e.currentTarget && (current = null)}
+  onkeydown={(e) => e.key === 'Escape' && (current = null)}
+>
   <div class="head">
     <h2 class="label">{t('structure')}</h2>
   </div>
@@ -192,12 +244,17 @@
   {/each}
 
   {#if selectedFolder}
-    <label class="rule">
-      <span class="label">{t('rule.title', { name: selectedFolder.name })}</span>
-      <select class="field" value={ruleId(selectedFolder.rule)} onchange={(e) => setRule(e.currentTarget.value)}>
-        {#each RULES as r}<option value={r.id}>{t(`rule.long.${r.id}` as Key)}</option>{/each}
-      </select>
-    </label>
+    <div class="rule">
+      <div class="ruleHead">
+        <span class="label">{t('rule.title', { name: selectedFolder.name })}</span>
+        <button class="x" title={t('action.done')} aria-label={t('action.done')} onclick={() => (current = null)}>×</button>
+      </div>
+      <Dropdown
+        value={ruleId(selectedFolder.rule)}
+        options={RULES.map((r) => ({ value: r.id, label: t(`rule.long.${r.id}` as Key) }))}
+        onchange={setRule}
+      />
+    </div>
   {/if}
 
   <form onsubmit={add}>
@@ -256,7 +313,11 @@
   .del { border: none; background: none; color: var(--text-muted); width: 16px; padding: 0; opacity: 0; }
   .node:hover .del { opacity: 1; }
   .del:hover { color: #ff8a80; }
-  .rule { margin: 10px 4px 0; }
+  .rule { margin: 10px 4px 0; display: flex; flex-direction: column; gap: 6px; }
+  .ruleHead { display: flex; justify-content: space-between; align-items: center; }
+  .x { background: none; border: none; color: var(--text-muted); font-size: 15px; line-height: 1; padding: 0 2px; }
+  .x:hover { color: var(--text-strong); }
+  .note { margin: 0; font-size: var(--size-small); color: var(--ok); }
   form { display: flex; gap: 6px; margin: 10px 4px 0; }
   .tip { margin: 10px 4px 0; font-size: 11px; color: var(--text-muted); }
   .legend { display: flex; gap: 14px; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 11px; color: var(--text-muted); }

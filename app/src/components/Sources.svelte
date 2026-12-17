@@ -4,6 +4,7 @@
   import { run, type Volume, type ScanResult } from '../lib/engine';
   import { session, setScan } from '../lib/session.svelte';
   import { t, type Key } from '../lib/i18n.svelte';
+  import Dropdown from './Dropdown.svelte';
 
   const scan = $derived(session.scan);
 
@@ -63,16 +64,16 @@
 <section>
   <h2 class="label">{t('sources')}</h2>
 
-  <select class="field" value={selectedPath} disabled={busy} onchange={(e) => {
-      const el = e.currentTarget;
-      pick(el.value).then(() => (el.value = session.scan?.root ?? ''));
-    }}>
-    <option value="" disabled>{sources.length ? t('source.pick') : t('card.none')}</option>
-    {#each sources as v (v.path)}
-      <option value={v.path}>{v.name}{fresh.has(v.path) ? ` · ${t('source.new')}` : ''}</option>
-    {/each}
-    <option value="__folder">{t('source.choose')}</option>
-  </select>
+  <Dropdown
+    value={selectedPath}
+    disabled={busy}
+    placeholder={sources.length ? t('source.pick') : t('card.none')}
+    options={[
+      ...sources.map((v) => ({ value: v.path, label: v.name, hint: fresh.has(v.path) ? t('source.new') : '' })),
+      { value: '__folder', label: t('source.choose'), action: true },
+    ]}
+    onchange={pick}
+  />
 
   {#if fresh.size && !busy}
     <p class="hint">{t('source.inserted', { name: mounted.find((v) => fresh.has(v.path))?.name ?? '' })}</p>

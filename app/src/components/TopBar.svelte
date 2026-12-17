@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t, i18n, setLang, languages, type Lang } from '../lib/i18n.svelte';
   import AppMenu from './AppMenu.svelte';
+  import Dropdown from './Dropdown.svelte';
   import logo from '../assets/logo.svg';
 
   type Tab = 'import' | 'moments' | 'copy';
@@ -32,9 +33,13 @@
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3l3 3-3 3"/><path d="M14 6H6.5a4 4 0 000 8H9"/></svg>
     </button>
     <span class="sep" aria-hidden="true"></span>
-    <select aria-label={t('language')} value={i18n.lang} onchange={(e) => setLang(e.currentTarget.value as Lang)}>
-      {#each languages as l}<option value={l}>{l.toUpperCase()}</option>{/each}
-    </select>
+    <Dropdown
+      compact
+      label={t('language')}
+      value={i18n.lang}
+      options={languages.map((l) => ({ value: l, label: l.toUpperCase() }))}
+      onchange={(v) => setLang(v as Lang)}
+    />
     <span class="version">{__APP_VERSION__}</span>
     <AppMenu />
   </div>
@@ -65,6 +70,5 @@
   }
   .icon:hover:not(:disabled) { background: var(--raised); }
   .sep { width: 1px; height: 18px; background: #333; margin: 0 6px; }
-  select { background: transparent; border: none; color: #a8a8a8; font-size: var(--size-small); }
   .version { color: #8c8c8c; font-size: 11px; margin-left: 4px; }
 </style>

@@ -159,5 +159,12 @@
   "source.pick": "Choose a source…",
   "source.new": "new",
   "source.inserted": "{name} just plugged in: pick it above.",
-  "source.reading": "Reading…"
+  "source.reading": "Reading…",
+  "preset.import": "Import a preset…",
+  "preset.export": "Export this structure…",
+  "preset.deleteNamed": "Delete “{name}”",
+  "preset.imported": "Preset imported.",
+  "preset.exported": "Preset exported.",
+  "preset.bad": "This file is not a Betty preset.",
+  "action.done": "Done"
 }

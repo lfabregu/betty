@@ -28,6 +28,8 @@ pub static COMMANDS: &[CommandInfo] = &[
     CommandInfo { name: "presets.list", summary: "Built-in presets: { lang }", run: presets_list },
     CommandInfo { name: "presets.load", summary: "Replace the structure with a preset (undoable): { id, lang }", run: presets_load },
     CommandInfo { name: "presets.save", summary: "Save the current structure as a preset: { name }", run: presets_save },
+    CommandInfo { name: "presets.export", summary: "Write a preset to a file to share it: { id, lang, path }", run: presets_export },
+    CommandInfo { name: "presets.import", summary: "Add a shared preset file to my presets: { path }", run: presets_import },
     CommandInfo { name: "presets.delete", summary: "Delete one of the user's presets: { id }", run: presets_delete },
     CommandInfo { name: "files.list", summary: "Photos, videos and audio of the card, with their folder", run: files },
     CommandInfo { name: "files.path", summary: "Full path of a file on the card: { key }", run: file_path },
@@ -47,7 +49,13 @@ fn list(_: &mut Engine, _: Value) -> Result<Value, CommandError> {
 /// Mounted drives, by name only: nothing on them is opened until the
 /// user picks one (that is what keeps macOS from asking for access).
 fn volumes(_: &mut Engine, _: Value) -> Result<Value, CommandError> {
-    to_value(betty_detect::mounted().into_iter().map(betty_detect::Volume::unopened).collect::<Vec<_>>())
+    let drives: Vec<_> = betty_detect::mounted()
+        .into_iter()
+        .map(betty_detect::Volume::unopened)
+        // A mounted app installer (.dmg) is never a source; told by its name alone.
+        .filter(|v| !v.name.starts_with("Install "))
+        .collect();
+    to_value(drives)
 }
 
 fn scan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
@@ -125,6 +133,8 @@ struct PresetArgs {
     lang: String,
     #[serde(default)]
     name: String,
+    #[serde(default)]
+    path: Option<std::path::PathBuf>,
 }
 
 fn preset_args(args: Value) -> Result<PresetArgs, CommandError> {
@@ -144,14 +154,34 @@ fn presets_list(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
     Ok(Value::Array(out))
 }
 
-fn presets_load(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
-    let a = preset_args(args)?;
-    let s = match a.id.strip_prefix("user:") {
+fn preset(e: &Engine, a: &PresetArgs) -> Result<betty_structure::Structure, CommandError> {
+    Ok(match a.id.strip_prefix("user:") {
         Some(name) => crate::presets::load_user(e.presets_dir.as_deref(), name)?,
         None => crate::presets::build(&a.id, a.lang == "fr").ok_or(CommandError::State("unknown preset"))?,
-    };
+    })
+}
+
+fn presets_load(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
+    let a = preset_args(args)?;
+    let s = preset(e, &a)?;
     e.editor.apply(Op::Load { structure: s })?;
     state(e)
+}
+
+fn presets_export(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
+    let a = preset_args(args)?;
+    let path = a.path.clone().ok_or(CommandError::State("no file"))?;
+    // No id: the structure on screen.
+    let s = if a.id.is_empty() { e.editor.structure().clone() } else { preset(e, &a)? };
+    crate::presets::export(&s, &path)?;
+    Ok(Value::Null)
+}
+
+fn presets_import(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
+    let a = preset_args(args)?;
+    let path = a.path.ok_or(CommandError::State("no file"))?;
+    let name = crate::presets::import(e.presets_dir.as_deref(), &path)?;
+    Ok(json!({ "id": format!("user:{name}") }))
 }
 
 fn presets_save(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
@@ -323,6 +353,14 @@ mod tests {
         let mut e = Engine::with_presets_dir(dir.clone());
         let r = e.run("presets.load", json!({ "id": "user:Mon mariage" })).unwrap();
         assert!(r["structure"]["folders"].as_array().unwrap().iter().any(|f| f["name"] == "Drone"));
+        // Shared with a colleague: export, then import on their side.
+        let file = dir.join("Mariage équipe.json");
+        e.run("presets.export", json!({ "id": "user:Mon mariage", "path": file })).unwrap();
+        let mut other = Engine::with_presets_dir(dir.join("colleague"));
+        let r = other.run("presets.import", json!({ "path": file })).unwrap();
+        assert_eq!(r["id"], "user:Mariage équipe");
+        let r = other.run("presets.import", json!({ "path": file })).unwrap();
+        assert_eq!(r["id"], "user:Mariage équipe 2");
         e.run("presets.delete", json!({ "id": "user:Mon mariage" })).unwrap();
         assert!(e.run("presets.delete", json!({ "id": "wedding" })).is_err());
     }

@@ -108,6 +108,34 @@ pub fn load_user(dir: Option<&Path>, name: &str) -> std::io::Result<Structure> {
     serde_json::from_str(&json).map_err(std::io::Error::other)
 }
 
+/// Writes a preset (built-in or mine) to a file to share it.
+pub fn export(s: &Structure, path: &Path) -> std::io::Result<()> {
+    let mut s = s.clone();
+    s.moments.clear();
+    s.excluded.clear();
+    std::fs::write(path, serde_json::to_string_pretty(&s).map_err(std::io::Error::other)?)
+}
+
+/// Adds a shared preset file to my presets. Its name comes from the file
+/// name; an existing preset with that name is kept and the new one gets
+/// a number.
+pub fn import(dir: Option<&Path>, path: &Path) -> std::io::Result<String> {
+    let json = std::fs::read_to_string(path)?;
+    let mut s: Structure = serde_json::from_str(&json).map_err(|_| std::io::Error::other("not a Betty preset"))?;
+    s.reindex();
+    let stem = path.file_stem().and_then(|n| n.to_str()).unwrap_or("Preset");
+    let base = betty_structure::clean_name(stem.trim_end_matches(".betty")).unwrap_or_else(|_| "Preset".into());
+    let taken = user_names(dir);
+    let mut name = base.clone();
+    let mut n = 2;
+    while taken.iter().any(|t| t.eq_ignore_ascii_case(&name)) {
+        name = format!("{base} {n}");
+        n += 1;
+    }
+    save_user(dir, &name, &s)?;
+    Ok(name)
+}
+
 pub fn delete_user(dir: Option<&Path>, name: &str) -> std::io::Result<()> {
     std::fs::remove_file(dir.ok_or_else(no_dir)?.join(format!("{name}.json")))
 }

@@ -159,5 +159,12 @@
   "source.pick": "Choisir une source…",
   "source.new": "nouveau",
   "source.inserted": "{name} vient d'être branché : choisis-le au-dessus.",
-  "source.reading": "Lecture…"
+  "source.reading": "Lecture…",
+  "preset.import": "Importer un preset…",
+  "preset.export": "Exporter cette structure…",
+  "preset.deleteNamed": "Supprimer « {name} »",
+  "preset.imported": "Preset importé.",
+  "preset.exported": "Preset exporté.",
+  "preset.bad": "Ce fichier n'est pas un preset Betty.",
+  "action.done": "Terminé"
 }

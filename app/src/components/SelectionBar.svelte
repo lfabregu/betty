@@ -1,6 +1,7 @@
 <script lang="ts">
   import { session, include, assign, addMoment } from '../lib/session.svelte';
   import { t } from '../lib/i18n.svelte';
+  import Dropdown from './Dropdown.svelte';
 
   let { extra = '' }: { extra?: string } = $props();
 
@@ -11,11 +12,7 @@
   let newName = $state('');
 
   async function move() {
-    if (target === '__new') {
-      naming = true;
-      return;
-    }
-    if (target) await assign(session.selected, target);
+    if (target && target !== '__new') await assign(session.selected, target);
   }
 
   async function create(e: SubmitEvent) {
@@ -43,14 +40,24 @@
         <button class="btn-small primary">{t('action.ok')}</button>
       </form>
     {:else}
-      <label class="move">
+      <div class="move">
         {t('sel.moveTo')}
-        <select class="field" bind:value={target}>
-          <option value="" disabled>{t('sel.pick')}</option>
-          {#each session.model.moments as m}<option value={m}>{m}</option>{/each}
-          <option value="__new">{t('moment.new')}</option>
-        </select>
-      </label>
+        <div class="pick">
+          <Dropdown
+            up
+            value={target}
+            placeholder={t('sel.pick')}
+            options={[
+              ...session.model.moments.map((m) => ({ value: m, label: m })),
+              { value: '__new', label: t('moment.new'), action: true },
+            ]}
+            onchange={(v) => {
+              target = v;
+              if (v === '__new') naming = true;
+            }}
+          />
+        </div>
+      </div>
       <button class="btn-small primary" disabled={!target} onclick={move}>{t('sel.assign')}</button>
       {#if sel.some((f) => f.moment)}
         <button class="btn" onclick={() => assign(session.selected, null)}>{t('sel.unassign')}</button>
@@ -67,7 +74,7 @@
   .strong { color: var(--text-strong); font-weight: 600; }
   .spacer { flex: 1; }
   .move { display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: var(--size-small); }
-  .move select { width: auto; min-width: 150px; padding: 5px 8px; }
+  .pick { min-width: 160px; }
   form { display: flex; gap: 6px; }
   form input { width: 180px; padding: 5px 8px; }
   .btn-small { padding: 6px 14px; border-radius: var(--radius); border: none; }
