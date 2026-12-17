@@ -7,9 +7,9 @@
   import Browser from './components/Browser.svelte';
   import MomentsView from './components/MomentsView.svelte';
   import CopyView from './components/CopyView.svelte';
-  import { session, refresh, undo, redo, loadStructure } from './lib/session.svelte';
+  import { session, refresh, undo, redo, loadStructure, setOptions } from './lib/session.svelte';
   import { copy, startCopy } from './lib/copy.svelte';
-  import { t } from './lib/i18n.svelte';
+  import { t, i18n } from './lib/i18n.svelte';
   import { bytes } from './lib/format';
   import { checkForUpdate } from './lib/updates.svelte';
 
@@ -19,10 +19,18 @@
   // Import: see and choose. Moments: the day in blocks. Copy: check and go.
   let tab = $state<'import' | 'moments' | 'copy'>('import');
 
-  // The copy plan follows the project name.
+  // The copy plan follows the project name and the destinations
+  // (a name already used there gets a number).
   $effect(() => {
     void session.project;
+    void session.work;
+    void session.backup;
     refresh();
+  });
+
+  $effect(() => {
+    void session.byCamera;
+    setOptions(i18n.lang);
   });
 
   const dests = $derived([session.work, session.backup].filter(Boolean));

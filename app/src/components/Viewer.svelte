@@ -22,6 +22,7 @@
       <span class="name">{f.name}{twin ? ' + JPG' : ''}</span>
       <dl>
         <dt>{t('meta.type')}</dt><dd>{t(`filter.${f.kind}`)} · {f.ext}</dd>
+        <dt>{t('meta.camera')}</dt><dd>{f.camera ?? '—'}</dd>
         <dt>{t('meta.shot')}</dt><dd>{dateTime(f.modified)}</dd>
         <dt>{t('meta.size')}</dt><dd>{bytes(f.size + (twin?.size ?? 0))}</dd>
         <dt>{t('meta.moment')}</dt><dd>{f.moment ?? '—'}</dd>

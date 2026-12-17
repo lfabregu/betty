@@ -35,6 +35,9 @@ pub enum CommandError {
 pub struct Engine {
     pub(crate) editor: Editor,
     pub(crate) scan: Option<Scan>,
+    /// Camera folder name of each scanned file.
+    pub(crate) cameras: Vec<Option<String>>,
+    pub(crate) options: plan::Options,
     /// Where the user's own presets are kept (one JSON file each).
     pub(crate) presets_dir: Option<std::path::PathBuf>,
 }

@@ -14,14 +14,22 @@ export const session = $state({
   selected: new Set<string>(),
   /** File shown in the viewer. */
   focus: null as string | null,
+  /** One sub-folder per camera in each folder. */
+  byCamera: true,
 });
+
+/** Sorting options; the base folder names follow the language. */
+export async function setOptions(lang: string) {
+  session.model = await run<StructureState>('options.set', { byCamera: session.byCamera, lang });
+  await refresh();
+}
 
 export async function refresh() {
   const s = session;
   if (!s.scan) return;
   const [files, plan] = await Promise.all([
     run<MediaFile[]>('files.list'),
-    run<Plan>('copy.plan', { project: s.project }),
+    run<Plan>('copy.plan', { project: s.project, dests: [s.work, s.backup].filter(Boolean) }),
   ]);
   s.files = files;
   s.plan = plan;

@@ -38,6 +38,20 @@ impl Journal {
         Ok(Self { entries, out })
     }
 
+    /// Planned paths already verified in a project folder, without opening
+    /// the journal for writing.
+    pub fn entries(project: &Path) -> Option<std::collections::HashSet<String>> {
+        let f = File::open(project.join(".betty").join("journal.jsonl")).ok()?;
+        Some(
+            BufReader::new(f)
+                .lines()
+                .map_while(Result::ok)
+                .filter_map(|l| serde_json::from_str::<Entry>(&l).ok())
+                .map(|e| e.rel)
+                .collect(),
+        )
+    }
+
     /// Already verified, and still on disk with the right size.
     pub fn has(&self, rel: &str, size: u64, dest: &Path) -> bool {
         self.entries.get(rel).is_some_and(|e| {

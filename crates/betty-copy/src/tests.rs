@@ -107,3 +107,17 @@ fn source_is_never_touched() {
     assert_eq!(fs::metadata(&items[0].src).unwrap().modified().unwrap(), before);
     assert_eq!(fs::read_dir(base.join("card")).unwrap().count(), 1);
 }
+
+#[test]
+fn a_second_derush_never_mixes_with_the_first() {
+    let base = tmp("unique");
+    let items = card(&base.join("card"), &[("A.MOV", 100)]);
+    let rels = vec![PathBuf::from("Video/A.MOV")];
+    let dests = vec![base.join("work")];
+    assert_eq!(free_project(&dests, "Shoot", &rels), "Shoot");
+    run(&job(items, dests.clone()), &AtomicBool::new(false), |_| {}).unwrap();
+    // Same copy again (resume): same folder.
+    assert_eq!(free_project(&dests, "Shoot", &rels), "Shoot");
+    // Another card, same name: a new folder.
+    assert_eq!(free_project(&dests, "Shoot", &[PathBuf::from("Video/B.MOV")]), "Shoot_2");
+}

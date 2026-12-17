@@ -1,0 +1,11 @@
+[package]
+name = "betty-meta"
+description = "Camera metadata (make, model, serial) read from photos, videos and sidecars, without FFmpeg"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+betty-media.workspace = true
+kamadak-exif = "0.6"

@@ -10,6 +10,8 @@
   const plan = $derived(session.plan);
   const p = $derived(copy.progress);
   const r = $derived(copy.report);
+  // A name already used at the destination gets a number: show the real one.
+  const folder = $derived(session.plan?.folder || session.project);
   const started = $derived(copy.running || !!r);
   const pct = $derived(r && !r.cancelled ? 100 : p && p.workTotal ? (p.workDone / p.workTotal) * 100 : 0);
   const stats = $derived.by(() => {
@@ -76,7 +78,7 @@
         {#if path}
           <div class="card">
             <div class="ct"><span class="strong">{name(path)}</span><span class="muted small">{label}</span></div>
-            <div class="muted small path" title={path}>{path}/{session.project}</div>
+            <div class="muted small path" title={path}>{path}/{folder}</div>
           </div>
         {/if}
       {/each}
@@ -93,7 +95,7 @@
           {@const slash = f.dest.lastIndexOf('/')}
           <div class="tr">
             <span class="fname">{f.dest.slice(slash + 1)}</span>
-            <span class="folder">{session.project}/{f.dest.slice(0, Math.max(0, slash))}</span>
+            <span class="folder">{folder}/{f.dest.slice(0, Math.max(0, slash))}</span>
             <span class="size">{bytes(f.size)}</span>
             <span class="st {st}">{t(`copy.st.${st}`)}</span>
           </div>

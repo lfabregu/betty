@@ -19,13 +19,14 @@ export type StructureState = {
   counts: Record<string, number>;
   canUndo: boolean;
   canRedo: boolean;
+  options?: { byCamera: boolean; lang: string };
 };
 export type MediaFile = {
   key: string; name: string; ext: string; kind: 'photo' | 'video' | 'audio'; size: number;
   modified: number | null; excluded: boolean; moment: string | null; dest: string; sidecars: number;
-  rawOf: string | null;
+  rawOf: string | null; camera: string | null;
 };
 export type Group = { start: number; end: number; files: string[] };
 
 export type PlanFile = { source: string; dest: string; size: number; kind: string; modified: number | null };
-export type Plan = { project: string; count: number; bytes: number; files: PlanFile[]; skipped: number; excluded: number };
+export type Plan = { project: string; folder: string; count: number; bytes: number; files: PlanFile[]; skipped: number; excluded: number };

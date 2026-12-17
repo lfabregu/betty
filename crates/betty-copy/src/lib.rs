@@ -98,6 +98,27 @@ impl Report {
     }
 }
 
+/// The project folder to copy into. `wanted` is used if it is free in every
+/// destination, or if it already holds this very copy (to resume it).
+/// Otherwise `wanted_2`, `wanted_3`…: two dérushs never mix.
+pub fn free_project(dests: &[PathBuf], wanted: &str, rels: &[PathBuf]) -> String {
+    let usable = |name: &str| {
+        dests.iter().all(|d| {
+            let dir = d.join(name);
+            if !dir.exists() || fs::read_dir(&dir).map(|mut r| r.next().is_none()).unwrap_or(false) {
+                return true;
+            }
+            journal::Journal::entries(&dir).is_some_and(|done| {
+                rels.iter().any(|r| done.contains(&format!("{name}/{}", r.to_string_lossy().replace('\\', "/"))))
+            })
+        })
+    };
+    (1..)
+        .map(|n| if n == 1 { wanted.to_string() } else { format!("{wanted}_{n}") })
+        .find(|name| usable(name))
+        .unwrap_or_else(|| wanted.to_string())
+}
+
 /// Runs a copy job. `on_progress` is called often; throttle on the caller side.
 pub fn run(job: &Job, cancel: &AtomicBool, mut on_progress: impl FnMut(&Progress)) -> io::Result<Report> {
     let started = Instant::now();

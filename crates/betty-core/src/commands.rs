@@ -31,6 +31,7 @@ pub static COMMANDS: &[CommandInfo] = &[
     CommandInfo { name: "presets.export", summary: "Write a preset to a file to share it: { id, lang, path }", run: presets_export },
     CommandInfo { name: "presets.import", summary: "Add a shared preset file to my presets: { path }", run: presets_import },
     CommandInfo { name: "presets.delete", summary: "Delete one of the user's presets: { id }", run: presets_delete },
+    CommandInfo { name: "options.set", summary: "Sorting options: { byCamera, lang }", run: options_set },
     CommandInfo { name: "files.list", summary: "Photos, videos and audio of the card, with their folder", run: files },
     CommandInfo { name: "files.path", summary: "Full path of a file on the card: { key }", run: file_path },
     CommandInfo { name: "moments.groups", summary: "Files grouped by time, cut at gaps: { gapMinutes }", run: moment_groups },
@@ -72,6 +73,12 @@ fn scan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
         "files": s.files.len(),
         "project": crate::plan::suggested_project(&s),
     });
+    e.cameras = crate::plan::cameras(&s);
+    let mut out = out;
+    let mut cams: Vec<&String> = e.cameras.iter().flatten().collect();
+    cams.sort();
+    cams.dedup();
+    out["cameras"] = json!(cams);
     e.scan = Some(s);
     Ok(out)
 }
@@ -81,15 +88,21 @@ fn state(e: &Engine) -> Result<Value, CommandError> {
     Ok(json!({
         "structure": s,
         "moments": s.moment_names(),
-        "counts": e.scan.as_ref().map(|scan| crate::plan::counts(scan, s)).unwrap_or_default(),
+        "counts": e.ctx().map(|c| crate::plan::counts(&c)).unwrap_or_default(),
+        "options": e.options,
         "canUndo": e.editor.can_undo(),
         "canRedo": e.editor.can_redo(),
     }))
 }
 
+fn options_set(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
+    e.options = serde_json::from_value(args)?;
+    state(e)
+}
+
 fn files(e: &mut Engine, _: Value) -> Result<Value, CommandError> {
-    let scan = e.scan.as_ref().ok_or(CommandError::State("no card"))?;
-    let s = e.editor.structure();
+    let c = e.ctx()?;
+    let (scan, s) = (c.scan, c.s);
     let sidecars: Vec<usize> = scan.files.iter().filter_map(|f| f.sidecar_of).collect();
     // RAW + JPEG of the same shot: the JPEG points to its RAW.
     let stem = |f: &betty_detect::ScannedFile| f.path.with_extension("").to_string_lossy().to_ascii_uppercase();
@@ -106,7 +119,7 @@ fn files(e: &mut Engine, _: Value) -> Result<Value, CommandError> {
         .filter(|(_, f)| crate::plan::is_media(f))
         .map(|(i, f)| {
             let key = crate::plan::key(f);
-            let (dest, _) = crate::plan::place(scan, s, i);
+            let (dest, _) = crate::plan::place(&c, i);
             json!({
                 "key": key,
                 "name": f.path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(),
@@ -118,6 +131,7 @@ fn files(e: &mut Engine, _: Value) -> Result<Value, CommandError> {
                 "moment": s.moments.get(&key),
                 "dest": dest.parent().map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default(),
                 "sidecars": sidecars.iter().filter(|&&m| m == i).count(),
+                "camera": e.cameras.get(i).cloned().flatten(),
                 "rawOf": (betty_media::photo_format(&f.path) == Some(betty_media::PhotoFormat::Jpeg)).then(|| raws.get(&stem(f))).flatten(),
             })
         })
@@ -255,9 +269,10 @@ fn redo(e: &mut Engine, _: Value) -> Result<Value, CommandError> {
 
 fn plan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
     let a: crate::plan::PlanArgs = serde_json::from_value(args)?;
-    let scan = e.scan.as_ref().ok_or(CommandError::State("no card"))?;
+    let c = e.ctx()?;
+    let scan = c.scan;
     let project = betty_structure::clean_name(&a.project).unwrap_or_default();
-    let routes = crate::plan::routes(scan, e.editor.structure(), &a);
+    let routes = crate::plan::routes(&c, &a);
     let mut bytes = 0;
     let files: Vec<Value> = routes
         .iter()
@@ -273,7 +288,14 @@ fn plan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
             })
         })
         .collect();
-    Ok(json!({ "project": project, "count": files.len(), "bytes": bytes, "files": files, "skipped": if a.other { 0 } else { scan.totals.other },
+    // The folder the copy will really use: `_2` when this name is taken.
+    let rels: Vec<std::path::PathBuf> = routes.iter().map(|(_, r)| r.clone()).collect();
+    let folder = if a.dests.is_empty() || project.is_empty() {
+        project.clone()
+    } else {
+        betty_copy::free_project(&a.dests, &project, &rels)
+    };
+    Ok(json!({ "project": project, "folder": folder, "count": files.len(), "bytes": bytes, "files": files, "skipped": if a.other { 0 } else { scan.totals.other },
         "excluded": e.editor.structure().excluded.len() }))
 }
 
@@ -309,7 +331,7 @@ mod tests {
         }
         let mut e = Engine::new();
         let r = e.run("card.scan", json!({ "path": root })).unwrap();
-        assert_eq!(r["project"].as_str().unwrap().len(), 10);
+        assert_eq!(r["project"].as_str().unwrap().len(), 16);
         let r = e.run("copy.plan", json!({ "project": "2026-06-14_Test" })).unwrap();
         assert_eq!(r["count"], 2);
         assert_eq!(r["skipped"], 1);

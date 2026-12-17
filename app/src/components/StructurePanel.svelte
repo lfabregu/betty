@@ -158,6 +158,10 @@
     <span class="label">{t('project')}</span>
     <input class="field" bind:value={session.project} placeholder="2026-06-14_Project" spellcheck="false" />
   </label>
+  <label class="toggle">
+    <input type="checkbox" bind:checked={session.byCamera} />
+    <span>{t('option.byCamera')}</span>
+  </label>
   <div class="row">
     <label class="grow">
       <span class="label">{t('preset')}</span>
@@ -325,4 +329,6 @@
   .legend .auto { background: #4a6aa8; }
   .legend .manual { background: #8a6aad; }
   .legend .fixed { background: #555; }
+  .toggle { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text); cursor: pointer; }
+  .toggle input { accent-color: var(--accent); margin: 0; }
 </style>

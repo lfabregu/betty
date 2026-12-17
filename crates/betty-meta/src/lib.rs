@@ -1,0 +1,229 @@
+//! Which camera made a file.
+//!
+//! - Photos: EXIF Make, Model and body serial (RW2, ARW, NEF, DNG and JPEG
+//!   are TIFF inside; only the first bytes are read).
+//! - Videos: the camera's own XML (Panasonic, Sony) or the QuickTime
+//!   `©mak` / `©mod` tags, found by walking the file's boxes without
+//!   reading the image data.
+//! - Sony sidecars (`C0001M01.XML`) are read when there is one.
+//!
+//! Read-only, and nothing here needs FFmpeg.
+
+use betty_media::{classify, MediaKind};
+use serde::Serialize;
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom};
+use std::path::Path;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Camera {
+    pub make: String,
+    pub model: String,
+    pub serial: Option<String>,
+}
+
+impl Camera {
+    fn new(make: &str, model: &str, serial: Option<String>) -> Option<Self> {
+        let make = brand(make);
+        let model = model_name(&make, model);
+        (!make.is_empty() && !model.is_empty()).then_some(Self { make, model, serial: serial.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) })
+    }
+
+    /// Folder name: `Panasonic_DC-S1M2`, `Sony_ILME-FX3`.
+    pub fn folder(&self) -> String {
+        format!("{}_{}", self.make, self.model)
+    }
+}
+
+/// "NIKON CORPORATION" → "Nikon", "SONY" → "Sony", "FUJIFILM" → "Fujifilm".
+fn brand(make: &str) -> String {
+    let first = make.split_whitespace().next().unwrap_or("").trim_matches(|c: char| !c.is_alphanumeric());
+    let mut c = first.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().chain(c.flat_map(|x| x.to_lowercase())).collect(),
+        None => String::new(),
+    }
+}
+
+/// Model without the brand, spaces turned into dashes, safe as a folder name.
+fn model_name(brand: &str, model: &str) -> String {
+    let m = model.trim();
+    let m = if m.to_lowercase().starts_with(&brand.to_lowercase()) { m[brand.len()..].trim() } else { m };
+    m.split_whitespace()
+        .collect::<Vec<_>>()
+        .join("-")
+        .chars()
+        .map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { '-' } else { c })
+        .collect()
+}
+
+/// The camera of a file, if it says. `sidecar` is a Sony-style XML next to a clip.
+pub fn camera(path: &Path, sidecar: Option<&Path>) -> Option<Camera> {
+    if let Some(c) = sidecar.and_then(|s| std::fs::read(s).ok()).and_then(|x| from_xml(&String::from_utf8_lossy(&x))) {
+        return Some(c);
+    }
+    match classify(path) {
+        MediaKind::Photo => photo(path).ok().flatten(),
+        MediaKind::Video => video(path).ok().flatten(),
+        _ => None,
+    }
+}
+
+fn photo(path: &Path) -> io::Result<Option<Camera>> {
+    let mut head = Vec::new();
+    File::open(path)?.take(512 << 10).read_to_end(&mut head)?;
+    // Panasonic RW2 is TIFF with its own magic number.
+    if head.len() > 4 && &head[..4] == b"IIU\0" {
+        head[2] = 0x2A;
+    }
+    let reader = exif::Reader::new();
+    let exif = if head.starts_with(b"II*\0") || head.starts_with(b"MM\0*") {
+        reader.read_raw(head.clone())
+    } else {
+        reader.read_from_container(&mut io::Cursor::new(&head))
+    };
+    // RAW files also carry a JPEG preview with its own EXIF: try that next.
+    let exif = exif.or_else(|e| {
+        let i = head.windows(4).position(|w| w == [0xFF, 0xD8, 0xFF, 0xE1]).ok_or(e)?;
+        reader.read_from_container(&mut io::Cursor::new(&head[i..]))
+    });
+    let Ok(exif) = exif else { return Ok(None) };
+    let text = |tag| {
+        exif.get_field(tag, exif::In::PRIMARY).map(|f| match &f.value {
+            exif::Value::Ascii(v) => v.iter().map(|s| String::from_utf8_lossy(s).trim().to_string()).collect::<Vec<_>>().join(" "),
+            v => v.display_as(tag).to_string(),
+        })
+    };
+    let (Some(make), Some(model)) = (text(exif::Tag::Make), text(exif::Tag::Model)) else { return Ok(None) };
+    Ok(Camera::new(&make, &model, text(exif::Tag::BodySerialNumber)))
+}
+
+/// Camera XML: Panasonic `<Manufacturer>…<ModelName>…`, Sony
+/// `<Device manufacturer="Sony" modelName="ILME-FX3" serialNo="…"/>`.
+fn from_xml(x: &str) -> Option<Camera> {
+    let element = |name: &str| {
+        let open = format!("<{name}>");
+        let i = x.find(&open)? + open.len();
+        let j = x[i..].find('<')? + i;
+        Some(x[i..j].trim().to_string())
+    };
+    let attribute = |name: &str| {
+        let key = format!("{name}=\"");
+        let i = x.find(&key)? + key.len();
+        let j = x[i..].find('"')? + i;
+        Some(x[i..j].to_string())
+    };
+    let make = element("Manufacturer").or_else(|| attribute("manufacturer"))?;
+    let model = element("ModelName").or_else(|| attribute("modelName"))?;
+    let serial = element("SerialNo").or_else(|| attribute("serialNo"));
+    Camera::new(&make, &model, serial)
+}
+
+/// Walks the top boxes of a QuickTime / MP4 file. Inside `moov`, only the
+/// metadata boxes are read; tracks and image data are skipped.
+fn video(path: &Path) -> io::Result<Option<Camera>> {
+    let mut f = File::open(path)?;
+    let len = f.metadata()?.len();
+    let mut at = 0u64;
+    while at + 8 <= len {
+        let (kind, size, header) = read_box(&mut f, at, len)?;
+        if &kind == b"moov" {
+            return moov(&mut f, at + header, at + size);
+        }
+        if size == 0 {
+            break;
+        }
+        at += size;
+    }
+    Ok(None)
+}
+
+fn moov(f: &mut File, start: u64, end: u64) -> io::Result<Option<Camera>> {
+    let mut at = start;
+    let mut mak = None;
+    let mut mod_ = None;
+    while at + 8 <= end {
+        let (kind, size, header) = read_box(f, at, end)?;
+        if size == 0 {
+            break;
+        }
+        if matches!(&kind, b"udta" | b"meta" | b"uuid" | b"XMP_") && size <= 8 << 20 {
+            let mut body = vec![0u8; (size - header) as usize];
+            f.seek(SeekFrom::Start(at + header))?;
+            f.read_exact(&mut body)?;
+            if let Some(c) = from_xml(&String::from_utf8_lossy(&body)) {
+                return Ok(Some(c));
+            }
+            mak = mak.or_else(|| qt_text(&body, b"\xa9mak"));
+            mod_ = mod_.or_else(|| qt_text(&body, b"\xa9mod"));
+        }
+        at += size;
+    }
+    Ok(match (mak, mod_) {
+        (Some(a), Some(b)) => Camera::new(&a, &b, None),
+        _ => None,
+    })
+}
+
+/// A QuickTime user-data string: box `©mak`, then length, language, text.
+fn qt_text(body: &[u8], tag: &[u8; 4]) -> Option<String> {
+    let i = body.windows(4).position(|w| w == tag)?;
+    let rest = body.get(i + 4..)?;
+    let n = u16::from_be_bytes([*rest.first()?, *rest.get(1)?]) as usize;
+    let s = rest.get(4..4 + n)?;
+    Some(String::from_utf8_lossy(s).trim_matches(char::from(0)).trim().to_string())
+}
+
+/// Box at `at`: (type, total size, header size).
+fn read_box(f: &mut File, at: u64, end: u64) -> io::Result<([u8; 4], u64, u64)> {
+    let mut h = [0u8; 16];
+    f.seek(SeekFrom::Start(at))?;
+    let n = f.read(&mut h)?;
+    if n < 8 {
+        return Ok((*b"\0\0\0\0", 0, 8));
+    }
+    let size32 = u32::from_be_bytes([h[0], h[1], h[2], h[3]]) as u64;
+    let kind = [h[4], h[5], h[6], h[7]];
+    let (size, header) = match size32 {
+        1 if n >= 16 => (u64::from_be_bytes(h[8..16].try_into().unwrap()), 16),
+        0 => (end - at, 8),
+        s => (s, 8),
+    };
+    Ok((kind, if size < header { 0 } else { size }, header))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names() {
+        assert_eq!(Camera::new("NIKON CORPORATION", "NIKON Z 6_2", None).unwrap().folder(), "Nikon_Z-6_2");
+        assert_eq!(Camera::new("SONY", "ILME-FX3", None).unwrap().folder(), "Sony_ILME-FX3");
+        assert_eq!(Camera::new("Panasonic", "DC-S1M2", None).unwrap().folder(), "Panasonic_DC-S1M2");
+        assert_eq!(Camera::new("Canon", "Canon EOS R5", None).unwrap().folder(), "Canon_EOS-R5");
+    }
+
+    #[test]
+    fn sony_sidecar() {
+        let x = r#"<NonRealTimeMeta><Device manufacturer="Sony" modelName="ILME-FX3" serialNo="1234567"/></NonRealTimeMeta>"#;
+        let c = from_xml(x).unwrap();
+        assert_eq!(c.folder(), "Sony_ILME-FX3");
+        assert_eq!(c.serial.as_deref(), Some("1234567"));
+    }
+
+    /// Real files from a LUMIX card, if present on this machine (not in the repo).
+    #[test]
+    fn real_lumix_files() {
+        let dir = Path::new("/mnt/user-data/uploads/LUMIX/DCIM/101_PANA");
+        if !dir.is_dir() {
+            return;
+        }
+        for f in ["P1012771.RW2", "P1012771.JPG", "P1012770.MOV"] {
+            let t = std::time::Instant::now();
+            let c = camera(&dir.join(f), None).unwrap_or_else(|| panic!("{f}: no camera"));
+            eprintln!("{f}: {c:?} in {:?}", t.elapsed());
+            assert_eq!(c.folder(), "Panasonic_DC-S1M2");
+        }
+    }
+}

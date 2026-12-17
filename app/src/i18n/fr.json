@@ -166,5 +166,7 @@
   "preset.imported": "Preset importé.",
   "preset.exported": "Preset exporté.",
   "preset.bad": "Ce fichier n'est pas un preset Betty.",
-  "action.done": "Terminé"
+  "action.done": "Terminé",
+  "option.byCamera": "Sous-dossier par caméra",
+  "meta.camera": "Caméra"
 }
