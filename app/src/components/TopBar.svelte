@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t, i18n, setLang, languages, type Lang } from '../lib/i18n.svelte';
   import AppMenu from './AppMenu.svelte';
+  import logo from '../assets/logo.svg';
 
   type Tab = 'import' | 'moments' | 'copy';
   let { tab = $bindable<Tab>('import'), canUndo, canRedo, onundo, onredo }: {
@@ -13,7 +14,7 @@
 
 <header data-tauri-drag-region class:mac={isMac}>
   <div class="brand" data-tauri-drag-region>
-    <span class="logo" aria-hidden="true">B</span>
+    <img class="logo" src={logo} alt="" />
     <span class="name">Betty</span>
   </div>
 
@@ -46,10 +47,7 @@
   }
   header.mac { padding-left: 84px; } /* room for the window buttons */
   .brand { display: flex; align-items: center; gap: 8px; }
-  .logo {
-    width: 22px; height: 22px; border-radius: 6px; background: var(--text);
-    color: var(--bg); font-weight: 700; display: grid; place-items: center;
-  }
+  .logo { width: 24px; height: 24px; }
   .name { font-weight: 600; color: var(--text-strong); }
   nav {
     margin: 0 auto; display: flex; gap: 2px; padding: 3px;
