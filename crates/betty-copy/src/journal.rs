@@ -19,6 +19,7 @@ pub struct Entry {
 pub struct Journal {
     entries: HashMap<String, Entry>,
     out: File,
+    synced: std::time::Instant,
 }
 
 impl Journal {
@@ -35,7 +36,7 @@ impl Journal {
             }
         }
         let out = OpenOptions::new().create(true).append(true).open(&path)?;
-        Ok(Self { entries, out })
+        Ok(Self { entries, out, synced: std::time::Instant::now() })
     }
 
     /// Files written by a copy (paths inside the destination).
@@ -65,8 +66,20 @@ impl Journal {
     pub fn add(&mut self, e: Entry) -> io::Result<()> {
         let line = serde_json::to_string(&e).map_err(io::Error::other)?;
         writeln!(self.out, "{line}")?;
-        self.out.sync_data()?;
+        // Synced at most once a second: each file is already synced before
+        // it gets its name, so a line lost in a crash only means that file
+        // is checked again (and found "already there") on resume.
+        if self.synced.elapsed() >= std::time::Duration::from_secs(1) {
+            self.out.sync_data()?;
+            self.synced = std::time::Instant::now();
+        }
         self.entries.insert(e.rel.clone(), e);
         Ok(())
+    }
+}
+
+impl Drop for Journal {
+    fn drop(&mut self) {
+        let _ = self.out.sync_data();
     }
 }

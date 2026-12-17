@@ -190,5 +190,6 @@
   "quick.show": "Afficher le dossier",
   "quick.ejected": "Carte éjectée, tu peux la retirer.",
   "action.close": "Fermer",
-  "quick.menu": "Menu rapide…"
+  "quick.menu": "Menu rapide…",
+  "source.detected": "{name} détecté"
 }

@@ -1,7 +1,9 @@
 //! Verified copy.
 //!
-//! - The source is opened read-only and read once; each chunk goes to every
-//!   destination at the same time.
+//! - The source is opened read-only and read once. Reading, hashing and
+//!   writing overlap: one thread per destination writes while the next
+//!   chunk is read, so two disks are fed at once at full speed.
+//! - Destinations are verified in parallel too.
 //! - Each file is written as `name.betty-part`, synced, then renamed: a
 //!   half-written file never carries the final name.
 //! - Each destination file is read back (bypassing the cache where the OS
@@ -19,11 +21,14 @@ use serde::Serialize;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Instant, SystemTime};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
 use xxhash_rust::xxh64::Xxh64;
 
 const CHUNK: usize = 4 << 20;
+/// Chunks in flight between the reader and the writers.
+const RING: usize = 6;
 const PART: &str = "betty-part";
 
 /// One file to copy.
@@ -172,7 +177,8 @@ pub fn run(job: &Job, cancel: &AtomicBool, mut on_progress: impl FnMut(&Progress
         }
     }
     let mut rows = Vec::with_capacity(job.items.len());
-    let mut buf = vec![0u8; CHUNK];
+    // Reused for every file: no allocation (and no page faults) per chunk.
+    let mut pool: Vec<Vec<u8>> = (0..RING).map(|_| vec![0u8; CHUNK]).collect();
 
     for item in &job.items {
         if cancel.load(Ordering::Relaxed) {
@@ -197,7 +203,7 @@ pub fn run(job: &Job, cancel: &AtomicBool, mut on_progress: impl FnMut(&Progress
             continue;
         }
 
-        match copy_one(item, job, &todo, &mut buf, cancel, &mut p, &mut on_progress) {
+        match copy_one(item, job, &todo, &mut pool, cancel, &mut p, &mut on_progress) {
             Ok(None) => {
                 report.cancelled = true;
                 break;
@@ -262,12 +268,21 @@ type Outcome = io::Result<(String, &'static str)>;
 /// The source hash and what happened in each destination.
 type Copied = (String, Vec<(usize, Outcome)>);
 
+/// Takes the oldest chunk of the ring once no writer holds it any more.
+fn reclaim(ring: &mut std::collections::VecDeque<Arc<Vec<u8>>>) -> Arc<Vec<u8>> {
+    let mut a = ring.pop_front().expect("ring is never empty");
+    while Arc::get_mut(&mut a).is_none() {
+        std::thread::sleep(Duration::from_micros(100));
+    }
+    a
+}
+
 /// Copies one file to the destinations in `todo`. Returns `None` if cancelled.
 fn copy_one(
     item: &Item,
     job: &Job,
     todo: &[usize],
-    buf: &mut [u8],
+    pool: &mut Vec<Vec<u8>>,
     cancel: &AtomicBool,
     p: &mut Progress,
     on: &mut impl FnMut(&Progress),
@@ -277,9 +292,10 @@ fn copy_one(
     let mut src = File::open(&item.src)?;
     let mtime = src.metadata().and_then(|m| m.modified()).ok();
 
-    // Open one part file per destination. A destination that fails here is
+    // One part file per destination. A destination that fails here is
     // reported but does not stop the others.
-    let mut outs: Vec<(usize, PathBuf, Option<File>, Option<io::Error>)> = Vec::new();
+    let mut targets = Vec::new();
+    let mut files = Vec::new();
     for &k in todo {
         let target = job.dests[k].join(&item.rel);
         let part = part_path(&target);
@@ -288,64 +304,139 @@ fn copy_one(
             .map(fs::create_dir_all)
             .unwrap_or(Ok(()))
             .and_then(|_| OpenOptions::new().write(true).create(true).truncate(true).open(&part));
-        match opened {
-            Ok(f) => outs.push((k, target, Some(f), None)),
-            Err(e) => outs.push((k, target, None, Some(e))),
-        }
+        targets.push((k, target));
+        files.push(opened);
     }
 
     p.phase = Phase::Copy;
-    let mut hasher = Xxh64::new(0);
-    let mut read = 0u64;
-    loop {
-        if cancel.load(Ordering::Relaxed) {
-            for (_, target, f, _) in &mut outs {
-                f.take();
-                let _ = fs::remove_file(part_path(target));
-            }
-            return Ok(None);
-        }
-        let n = src.read(buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-        for (_, _, f, err) in &mut outs {
-            if let Some(file) = f {
-                if let Err(e) = file.write_all(&buf[..n]) {
-                    *err = Some(e);
-                    *f = None;
+    let mut ring: std::collections::VecDeque<Arc<Vec<u8>>> = pool.drain(..).map(Arc::new).collect();
+    let (read, hash, written, cancelled) = std::thread::scope(|sc| {
+        // One writer per destination, fed through a short queue.
+        let mut txs = Vec::new();
+        let mut writers = Vec::new();
+        for f in files {
+            match f {
+                Ok(mut file) => {
+                    let (tx, rx) = std::sync::mpsc::sync_channel::<(Arc<Vec<u8>>, usize)>(RING - 2);
+                    txs.push(Some(tx));
+                    writers.push(Ok(sc.spawn(move || -> io::Result<File> {
+                        for (chunk, n) in rx {
+                            file.write_all(&chunk[..n])?;
+                        }
+                        Ok(file)
+                    })));
+                }
+                Err(e) => {
+                    txs.push(None);
+                    writers.push(Err(e));
                 }
             }
         }
-        read += n as u64;
-        p.work_done = base + read;
-        on(p);
+        let mut hasher = Xxh64::new(0);
+        let mut read = 0u64;
+        let mut cancelled = false;
+        let mut failure = None;
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                cancelled = true;
+                break;
+            }
+            let mut a = reclaim(&mut ring);
+            let n = match src.read(Arc::get_mut(&mut a).expect("reclaimed")) {
+                Ok(n) => n,
+                Err(e) => {
+                    ring.push_back(a);
+                    failure = Some(e);
+                    break;
+                }
+            };
+            if n == 0 {
+                ring.push_back(a);
+                break;
+            }
+            hasher.update(&a[..n]);
+            for tx in &mut txs {
+                // A writer that failed has hung up: keep feeding the others.
+                if tx.as_ref().is_some_and(|t| t.send((a.clone(), n)).is_err()) {
+                    *tx = None;
+                }
+            }
+            ring.push_back(a);
+            read += n as u64;
+            p.work_done = base + read;
+            on(p);
+        }
+        drop(txs);
+        let written: Vec<io::Result<File>> = writers
+            .into_iter()
+            .map(|w| w.and_then(|h| h.join().unwrap_or_else(|_| Err(io::Error::other("writer stopped")))))
+            .collect();
+        (failure.map_or(Ok(read), Err), format!("{:016x}", hasher.digest()), written, cancelled)
+    });
+    // Every writer is done: the chunks go back to the pool.
+    pool.extend(ring.into_iter().map(|a| Arc::try_unwrap(a).unwrap_or_else(|_| vec![0u8; CHUNK])));
+
+    let clean = |targets: &[(usize, PathBuf)]| {
+        for (_, t) in targets {
+            let _ = fs::remove_file(part_path(t));
+        }
+    };
+    if cancelled {
+        drop(written);
+        clean(&targets);
+        return Ok(None);
     }
+    let read = match read {
+        Ok(r) => r,
+        Err(e) => {
+            drop(written);
+            clean(&targets);
+            return Err(e);
+        }
+    };
     if read != item.size {
+        drop(written);
+        clean(&targets);
         return Err(io::Error::other(format!("size changed while reading ({} → {read})", item.size)));
     }
-    let hash = format!("{:016x}", hasher.digest());
 
+    // Verify every destination at the same time.
     p.phase = Phase::Verify;
-    let mut results = Vec::new();
-    let mut verified = 0u64;
-    for (k, target, f, err) in outs {
-        let part = part_path(&target);
-        let outcome = match (f, err) {
-            (_, Some(e)) => Err(e),
-            (None, None) => Err(io::Error::other("not written")),
-            (Some(file), None) => finish(file, &part, &target, &job.dests[k], &hash, mtime, buf, |n| {
-                p.work_done = base + item.size + verified + n;
-                on(p);
-            }),
-        };
-        if outcome.is_err() {
-            let _ = fs::remove_file(&part);
+    let done: Vec<AtomicU64> = targets.iter().map(|_| AtomicU64::new(0)).collect();
+    let mut bufs: Vec<Vec<u8>> = (0..targets.len()).map(|_| pool.pop().unwrap_or_else(|| vec![0u8; CHUNK])).collect();
+    let results = std::thread::scope(|sc| {
+        let handles: Vec<_> = targets
+            .iter()
+            .zip(written)
+            .zip(bufs.iter_mut())
+            .zip(&done)
+            .map(|((((k, target), w), buf), counter)| {
+                let (hash, dest) = (&hash, &job.dests[*k]);
+                sc.spawn(move || -> Outcome {
+                    let part = part_path(target);
+                    let out = w.and_then(|file| {
+                        finish(file, &part, target, dest, hash, mtime, buf, |n| counter.store(n, Ordering::Relaxed))
+                    });
+                    if out.is_err() {
+                        let _ = fs::remove_file(&part);
+                    }
+                    out
+                })
+            })
+            .collect();
+        // Progress while the checks run. Short waits first: a small file
+        // is checked in well under a millisecond.
+        let mut wait = Duration::from_micros(50);
+        while !handles.iter().all(|h| h.is_finished()) {
+            std::thread::sleep(wait);
+            wait = (wait * 2).min(Duration::from_millis(30));
+            p.work_done = base + item.size + done.iter().map(|c| c.load(Ordering::Relaxed)).sum::<u64>();
+            on(p);
         }
-        verified += item.size;
-        results.push((k, outcome));
-    }
+        handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Err(io::Error::other("check stopped")))).collect::<Vec<_>>()
+    });
+    pool.append(&mut bufs);
+    let results = targets.into_iter().map(|(k, _)| k).zip(results).collect();
     Ok(Some((hash, results)))
 }
 

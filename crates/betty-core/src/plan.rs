@@ -83,15 +83,19 @@ pub struct Ctx<'a> {
     pub cameras: &'a [Option<String>],
     pub s: &'a Structure,
     pub opts: &'a Options,
+    /// The structure decides what is copied (computed once per command).
+    pub sorts: bool,
 }
 
 impl Engine {
     pub(crate) fn ctx(&self) -> Result<Ctx<'_>, CommandError> {
+        let s = self.editor.structure();
         Ok(Ctx {
             scan: self.scan.as_ref().ok_or(CommandError::State("no card"))?,
             cameras: &self.cameras,
-            s: self.editor.structure(),
+            s,
             opts: &self.options,
+            sorts: sorts(s),
         })
     }
 }
@@ -146,8 +150,8 @@ pub fn place(c: &Ctx, i: usize) -> (PathBuf, Option<FolderId>) {
 /// When the structure sorts by type or field, only files that have a
 /// folder in it are copied (a preset with just "Rushes · videos" copies the
 /// videos). With no sorting folder, everything goes to the base folders.
-pub fn placed(c: &Ctx, i: usize) -> bool {
-    !sorts(c.s) || place(c, i).1.is_some()
+pub fn placed(c: &Ctx, folder: Option<FolderId>) -> bool {
+    !c.sorts || folder.is_some()
 }
 
 /// The structure decides what is copied (it has type or field folders).
@@ -158,7 +162,7 @@ pub fn sorts(s: &Structure) -> bool {
 /// The Photo / Video / Audio switches apply only without a sorting
 /// structure: a preset decides on its own, never both at once.
 pub fn wants(c: &Ctx, kind: MediaKind) -> bool {
-    sorts(c.s) || c.opts.wants(kind)
+    c.sorts || c.opts.wants(kind)
 }
 
 /// Files that will be copied, with where each one goes.
@@ -173,8 +177,11 @@ pub fn routes(c: &Ctx, a: &PlanArgs) -> Vec<(usize, PathBuf)> {
             MediaKind::Other => a.other,
             _ => !excluded(f),
         })
-        .filter(|(i, _)| placed(c, *i))
-        .map(|(i, _)| (i, place(c, i).0))
+        .filter_map(|(i, _)| {
+            // Routed once per file.
+            let (rel, folder) = place(c, i);
+            placed(c, folder).then_some((i, rel))
+        })
         .collect()
 }
 
@@ -184,7 +191,7 @@ pub fn counts(c: &Ctx) -> BTreeMap<FolderId, usize> {
     let (scan, s) = (c.scan, c.s);
     let mut out = BTreeMap::new();
     for (i, f) in scan.files.iter().enumerate() {
-        if !is_media(f) || s.excluded.contains(&key(f)) || !wants(c, f.kind) || !placed(c, i) {
+        if !is_media(f) || !wants(c, f.kind) || s.excluded.contains(&key(f)) {
             continue;
         }
         if let (_, Some(folder)) = place(c, i) {
@@ -222,9 +229,9 @@ fn stamped(name: &str, camera: Option<&str>) -> Result<String, CommandError> {
 
 /// What a copy comes from: the camera of its files, `Multi` for several,
 /// else the source's own name (a MixPre, a drive), cleaned for a folder.
-fn copy_camera(c: &Ctx, a: &PlanArgs) -> Option<String> {
+fn copy_camera(c: &Ctx, routes: &[(usize, PathBuf)]) -> Option<String> {
     let cams: std::collections::BTreeSet<&str> =
-        routes(c, a).iter().filter_map(|(i, _)| c.cameras.get(*i)?.as_deref()).collect();
+        routes.iter().filter_map(|(i, _)| c.cameras.get(*i)?.as_deref()).collect();
     match cams.len() {
         0 => {
             let name = c.scan.root.file_name()?.to_string_lossy().replace(' ', "_");
@@ -239,13 +246,14 @@ impl Engine {
     /// The folder a copy to `a.dests` would use. Each copy gets its own
     /// folder, stamped with the computer's clock; only an unfinished copy
     /// is resumed in place.
-    pub(crate) fn copy_folder(&self, a: &PlanArgs) -> Result<(PathBuf, bool), CommandError> {
+    /// `routes` is the plan already worked out by the caller (not redone).
+    pub(crate) fn copy_folder(&self, a: &PlanArgs, routes: &[(usize, PathBuf)]) -> Result<(PathBuf, bool), CommandError> {
         if let Some(l) = &self.last {
             if !a.replace && !l.done && l.dests == a.dests && l.name == a.project.trim() {
                 return Ok((l.folder.clone(), true));
             }
         }
-        let camera = self.ctx().ok().and_then(|c| copy_camera(&c, a));
+        let camera = self.ctx().ok().and_then(|c| copy_camera(&c, routes));
         let name = stamped(&a.project, camera.as_deref())?;
         Ok((PathBuf::from(betty_copy::free_project(&a.dests, &name)), false))
     }
@@ -265,10 +273,11 @@ impl Engine {
                 }
             }
         }
-        let (project, _) = self.copy_folder(&a)?;
+        let planned = routes(&self.ctx()?, &a);
+        let (project, _) = self.copy_folder(&a, &planned)?;
         let c = self.ctx()?;
         let (scan, s) = (c.scan, c.s);
-        let items = routes(&c, &a)
+        let items = planned
             .into_iter()
             .map(|(i, rel)| {
                 let f = &scan.files[i];

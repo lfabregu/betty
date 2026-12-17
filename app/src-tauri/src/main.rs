@@ -57,7 +57,7 @@ fn main() {
                 let menu = tray::app_menu(app.handle())?;
                 app.set_menu(menu)?;
                 app.on_menu_event(|app, e| match e.id().as_ref() {
-                    "hide-window" => tray::hide_main(app),
+                    "hide-window" => tray::hide_front(app),
                     "quit" => tray::quit(app),
                     _ => {}
                 });

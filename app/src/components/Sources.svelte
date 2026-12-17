@@ -20,6 +20,8 @@
 
   const sources = $derived([...mounted, ...manual.filter((m) => !mounted.some((v) => v.path === m.path))]);
   const selectedPath = $derived(scan?.root ?? '');
+  // The last drive plugged in, until it is picked.
+  const detected = $derived([...fresh].map((p) => mounted.find((v) => v.path === p)?.name).filter(Boolean).pop() ?? '');
   const selectedName = $derived(sources.find((v) => v.path === selectedPath)?.name ?? '');
 
   async function list() {
@@ -93,6 +95,10 @@
 
 
 
+  {#if detected && !busy}
+    <p class="hint">{t('source.detected', { name: detected })}</p>
+  {/if}
+
   {#if busy}
     <p class="muted">{t('source.reading')}</p>
   {:else if error}
@@ -138,4 +144,5 @@
   }
   .eject:hover:not(:disabled) { background: var(--raised-2); color: var(--text-strong); }
   .eject:disabled { opacity: 0.5; }
+  .hint { margin: 0; font-size: var(--size-small); color: var(--accent-text); }
 </style>

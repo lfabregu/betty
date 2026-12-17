@@ -120,7 +120,11 @@ fn options_set(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
 fn files(e: &mut Engine, _: Value) -> Result<Value, CommandError> {
     let c = e.ctx()?;
     let (scan, s) = (c.scan, c.s);
-    let sidecars: Vec<usize> = scan.files.iter().filter_map(|f| f.sidecar_of).collect();
+    // Sidecars per clip, counted in one pass.
+    let mut sidecars = vec![0usize; scan.files.len()];
+    for m in scan.files.iter().filter_map(|f| f.sidecar_of) {
+        sidecars[m] += 1;
+    }
     // RAW + JPEG of the same shot: the JPEG points to its RAW.
     let stem = |f: &betty_detect::ScannedFile| f.path.with_extension("").to_string_lossy().to_ascii_uppercase();
     let raws: std::collections::HashMap<String, String> = scan
@@ -136,7 +140,7 @@ fn files(e: &mut Engine, _: Value) -> Result<Value, CommandError> {
         .filter(|(_, f)| crate::plan::is_media(f))
         .map(|(i, f)| {
             let key = crate::plan::key(f);
-            let (dest, _) = crate::plan::place(&c, i);
+            let (dest, folder) = crate::plan::place(&c, i);
             json!({
                 "key": key,
                 "name": f.path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(),
@@ -144,10 +148,10 @@ fn files(e: &mut Engine, _: Value) -> Result<Value, CommandError> {
                 "kind": f.kind,
                 "size": f.size,
                 "modified": f.modified,
-                "excluded": s.excluded.contains(&key) || !crate::plan::wants(&c, f.kind) || !crate::plan::placed(&c, i),
+                "excluded": s.excluded.contains(&key) || !crate::plan::wants(&c, f.kind) || !crate::plan::placed(&c, folder),
                 "moment": s.moments.get(&key),
                 "dest": dest.parent().map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default(),
-                "sidecars": sidecars.iter().filter(|&&m| m == i).count(),
+                "sidecars": sidecars[i],
                 "camera": e.cameras.get(i).cloned().flatten(),
                 "rawOf": (betty_media::photo_format(&f.path) == Some(betty_media::PhotoFormat::Jpeg)).then(|| raws.get(&stem(f))).flatten(),
             })
@@ -290,18 +294,21 @@ fn plan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
     let scan = c.scan;
     let project = betty_structure::clean_name(&a.project).unwrap_or_default();
     let routes = crate::plan::routes(&c, &a);
-    // Media left out because the structure has no folder for them.
-    let unplaced = scan
-        .files
-        .iter()
-        .enumerate()
-        .filter(|(i, f)| {
-            crate::plan::is_media(f)
-                && crate::plan::wants(&c, f.kind)
-                && !c.s.excluded.contains(&crate::plan::key(f))
-                && !crate::plan::placed(&c, *i)
-        })
-        .count();
+    // Media left out because the structure has no folder for them (only a
+    // sorting structure leaves files out).
+    let unplaced = if c.sorts {
+        scan.files
+            .iter()
+            .enumerate()
+            .filter(|(i, f)| {
+                crate::plan::is_media(f)
+                    && !c.s.excluded.contains(&crate::plan::key(f))
+                    && crate::plan::place(&c, *i).1.is_none()
+            })
+            .count()
+    } else {
+        0
+    };
     let mut bytes = 0;
     let files: Vec<Value> = routes
         .iter()
@@ -318,7 +325,7 @@ fn plan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
         })
         .collect();
     // The folder the copy will really use (stamped now, or resumed).
-    let (folder, resume) = match e.copy_folder(&a) {
+    let (folder, resume) = match e.copy_folder(&a, &routes) {
         Ok((f, r)) => (f.to_string_lossy().into_owned(), r),
         Err(_) => (String::new(), false),
     };

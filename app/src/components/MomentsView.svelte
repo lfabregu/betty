@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { range } from '../lib/format';
   import Tile from './Tile.svelte';
   import SelectionBar from './SelectionBar.svelte';
   import { run, type Group } from '../lib/engine';
@@ -27,10 +28,9 @@
 
   // Timeline: the span of the day, a histogram of shots, moments as bands.
   const span = $derived.by(() => {
-    const times = session.files.map((f) => f.modified).filter((x): x is number => x !== null);
-    if (!times.length) return null;
-    const a = Math.min(...times);
-    const b = Math.max(...times);
+    const r = range(session.files.flatMap((f) => (f.modified === null ? [] : [f.modified])));
+    if (!r) return null;
+    const [a, b] = r;
     return { a, b: Math.max(b, a + 60) };
   });
   const pct = (s: number) => (span ? ((s - span.a) / (span.b - span.a)) * 100 : 0);
@@ -47,13 +47,20 @@
   });
   const COLORS = ['#4a8cff', '#b08ad9', '#5fb88a', '#e07a5f', '#d9b44a', '#5fc2c9', '#c9739b'];
   const color = (m: string) => COLORS[session.model.moments.indexOf(m) % COLORS.length] ?? '#777';
-  const bands = $derived(
-    session.model.moments
-      .map((m) => {
-        const ts = session.files.filter((f) => !f.rawOf && f.moment === m && f.modified !== null).map((f) => f.modified!);
-        return ts.length ? { m, a: Math.min(...ts), b: Math.max(...ts), n: ts.length } : { m, a: 0, b: 0, n: 0 };
-      }),
-  );
+  // One pass over the files for all moments (not one pass per moment).
+  const bands = $derived.by(() => {
+    const by = new Map<string, { a: number; b: number; n: number }>();
+    for (const f of session.files) {
+      if (f.rawOf || !f.moment || f.modified === null) continue;
+      const x = by.get(f.moment);
+      if (x) {
+        x.a = Math.min(x.a, f.modified);
+        x.b = Math.max(x.b, f.modified);
+        x.n++;
+      } else by.set(f.moment, { a: f.modified, b: f.modified, n: 1 });
+    }
+    return session.model.moments.map((m) => ({ m, ...(by.get(m) ?? { a: 0, b: 0, n: 0 }) }));
+  });
   const unassigned = $derived(tiles(session.files).filter((f) => !f.moment).length);
   const ticks = $derived.by(() => {
     if (!span) return [];
@@ -65,8 +72,8 @@
   });
 
   const selRange = $derived.by(() => {
-    const ts = session.files.filter((f) => session.selected.has(f.key) && f.modified).map((f) => f.modified!);
-    return ts.length ? `${clock(Math.min(...ts))} → ${clock(Math.max(...ts))}` : '';
+    const r = range(session.files.flatMap((f) => (session.selected.has(f.key) && f.modified ? [f.modified] : [])));
+    return r ? `${clock(r[0])} → ${clock(r[1])}` : '';
   });
 
   function pickBlock(b: (typeof blocks)[number]) {

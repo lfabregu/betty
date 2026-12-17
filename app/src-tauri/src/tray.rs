@@ -74,6 +74,18 @@ pub fn quitting() -> bool {
     QUITTING.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// ⌘Q: hides the window in front (Betty or the quick menu).
+#[cfg(target_os = "macos")]
+pub fn hide_front(app: &AppHandle) {
+    let front = app.webview_windows().into_values().find(|w| w.is_focused().unwrap_or(false));
+    match front {
+        Some(w) => {
+            let _ = w.hide();
+        }
+        None => hide_main(app),
+    }
+}
+
 pub fn hide_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.hide();

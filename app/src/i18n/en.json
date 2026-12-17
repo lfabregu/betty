@@ -190,5 +190,6 @@
   "quick.show": "Show folder",
   "quick.ejected": "Card ejected, you can pull it out.",
   "action.close": "Close",
-  "quick.menu": "Quick menu…"
+  "quick.menu": "Quick menu…",
+  "source.detected": "{name} detected"
 }

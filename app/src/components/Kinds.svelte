@@ -13,7 +13,13 @@
     k.photo = k.video = k.audio = on;
   }
 
-  const count = (k: 'photo' | 'video' | 'audio') => session.files.filter((f) => f.kind === k && !f.rawOf).length;
+  // All three counts in one pass.
+  const counts = $derived.by(() => {
+    const n = { photo: 0, video: 0, audio: 0 };
+    for (const f of session.files) if (!f.rawOf) n[f.kind]++;
+    return n;
+  });
+  const count = (k: 'photo' | 'video' | 'audio') => counts[k];
 </script>
 
 <section>
