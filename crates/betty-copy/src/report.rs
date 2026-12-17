@@ -1,5 +1,7 @@
 //! Copy report: a CSV next to the copied files, one line per file and destination.
 
+pub const FILE_NAME: &str = "Betty report.csv";
+
 use crate::{Item, Report};
 use std::fs;
 use std::io;
@@ -49,7 +51,7 @@ pub fn write(project: &Path, rows: &[Row], r: &Report) -> io::Result<PathBuf> {
         r.seconds,
         if r.cancelled { " · cancelled" } else { "" }
     );
-    let path = project.join("Betty report.csv");
+    let path = project.join(FILE_NAME);
     fs::write(&path, out)?;
     Ok(path)
 }

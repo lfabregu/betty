@@ -16,7 +16,7 @@
   "structure.empty": "Tri par type · ajoute un dossier ou choisis un preset",
   "preset": "Preset",
   "preset.none": "Aucun preset",
-  "project": "Projet",
+  "project": "Nom",
   "card.none": "Aucune carte trouvée",
   "card.readOnly": "Lecture seule",
   "card.select": "Choisis une carte",
@@ -150,7 +150,7 @@
   "copy.kv.renamed": "Renommés (nom pris)",
   "copy.kv.excluded": "Pas copiés",
   "copy.kv.check": "Contrôle",
-  "copy.again": "Recopier",
+  "copy.again": "Nouvelle copie",
   "preset.mine": "Mes presets",
   "preset.name": "Nom du preset",
   "preset.save": "Enregistrer",
@@ -168,5 +168,9 @@
   "preset.bad": "Ce fichier n'est pas un preset Betty.",
   "action.done": "Terminé",
   "option.byCamera": "Sous-dossier par caméra",
-  "meta.camera": "Caméra"
+  "meta.camera": "Caméra",
+  "project.placeholder": "Optionnel · horodaté à la copie",
+  "copy.resume": "Reprendre la copie",
+  "copy.replace": "Remplacer le dernier dérush",
+  "copy.replaceConfirm": "Supprimer {name} et recopier ?"
 }

@@ -61,7 +61,7 @@
         flash(t('preset.bad'));
       }
     } else if (v === '__export') {
-      const name = current_?.name ?? session.project ?? 'Preset';
+      const name = current_?.name ?? (session.project || 'Preset');
       const path = await saveFile({ defaultPath: `${name}.json`, filters: [{ name: 'Betty preset', extensions: ['json'] }] });
       if (!path) return;
       await run('presets.export', { id: '', path });
@@ -157,7 +157,7 @@
 <div class="top">
   <label>
     <span class="label">{t('project')}</span>
-    <input class="field" bind:value={session.project} placeholder="2026-06-14_18h30" spellcheck="false" />
+    <input class="field" bind:value={session.project} placeholder={t('project.placeholder')} spellcheck="false" />
   </label>
   <Toggle bind:checked={session.byCamera} label={t('option.byCamera')} />
   <div class="row">

@@ -71,7 +71,6 @@ fn scan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
         "card": betty_detect::card_kind(&s.root),
         "totals": s.totals,
         "files": s.files.len(),
-        "project": crate::plan::suggested_project(&s),
     });
     e.cameras = crate::plan::cameras(&s);
     let mut out = out;
@@ -288,14 +287,13 @@ fn plan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
             })
         })
         .collect();
-    // The folder the copy will really use: `_2` when this name is taken.
-    let rels: Vec<std::path::PathBuf> = routes.iter().map(|(_, r)| r.clone()).collect();
-    let folder = if a.dests.is_empty() || project.is_empty() {
-        project.clone()
-    } else {
-        betty_copy::free_project(&a.dests, &project, &rels)
+    // The folder the copy will really use (stamped now, or resumed).
+    let (folder, resume) = match e.copy_folder(&a) {
+        Ok((f, r)) => (f.to_string_lossy().into_owned(), r),
+        Err(_) => (String::new(), false),
     };
-    Ok(json!({ "project": project, "folder": folder, "count": files.len(), "bytes": bytes, "files": files, "skipped": if a.other { 0 } else { scan.totals.other },
+    let last = e.last.as_ref().map(|l| json!({ "folder": l.folder, "done": l.done }));
+    Ok(json!({ "project": project, "folder": folder, "resume": resume, "last": last, "count": files.len(), "bytes": bytes, "files": files, "skipped": if a.other { 0 } else { scan.totals.other },
         "excluded": e.editor.structure().excluded.len() }))
 }
 
@@ -330,8 +328,7 @@ mod tests {
             std::fs::write(p, b"x").unwrap();
         }
         let mut e = Engine::new();
-        let r = e.run("card.scan", json!({ "path": root })).unwrap();
-        assert_eq!(r["project"].as_str().unwrap().len(), 16);
+        e.run("card.scan", json!({ "path": root })).unwrap();
         let r = e.run("copy.plan", json!({ "project": "2026-06-14_Test" })).unwrap();
         assert_eq!(r["count"], 2);
         assert_eq!(r["skipped"], 1);
@@ -356,7 +353,8 @@ mod tests {
         assert_eq!(e.run("moments.groups", Value::Null).unwrap().as_array().unwrap().len(), 1);
         e.run("structure.clear", Value::Null).unwrap();
         let job = e.copy_job(json!({ "project": "2026-06-14_Test", "dests": ["/tmp/w"] })).unwrap();
-        assert_eq!(job.items[1].rel, std::path::Path::new("2026-06-14_Test/Video/P1000002.MOV"));
+        let rel = job.items[1].rel.to_string_lossy().into_owned();
+        assert!(rel.starts_with("20") && rel.ends_with("_2026-06-14_Test/Video/P1000002.MOV"), "{rel}");
         assert!(e.copy_job(json!({ "project": "a/b", "dests": ["/tmp/w"] })).is_err());
     }
 
@@ -398,5 +396,49 @@ mod tests {
         let mut e = Engine::new();
         let r = e.run("commands.list", Value::Null).unwrap();
         assert_eq!(r.as_array().unwrap().len(), COMMANDS.len());
+    }
+
+    #[test]
+    fn each_copy_gets_its_own_folder_and_can_replace_the_last() {
+        let base = std::env::temp_dir().join(format!("betty-core-redo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("card");
+        let p = root.join("DCIM/100_PANA/P1000002.MOV");
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, b"video").unwrap();
+        let work = base.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let mut e = Engine::new();
+        e.run("card.scan", json!({ "path": root })).unwrap();
+        let args = json!({ "project": "Test", "dests": [work] });
+        let copy = |e: &mut Engine, args: Value| {
+            let job = e.copy_job(args).unwrap();
+            let ok = betty_copy::run(&job, &std::sync::atomic::AtomicBool::new(false), |_| {}).unwrap().ok();
+            e.copy_finished(ok);
+            job.project
+        };
+        let plan = e.run("copy.plan", args.clone()).unwrap();
+        let first = copy(&mut e, args.clone());
+        assert_eq!(plan["folder"], first.to_string_lossy().as_ref());
+        assert!(first.to_string_lossy().ends_with("_Test"));
+        // Copying again: a new folder, the first one is untouched.
+        let second = copy(&mut e, args.clone());
+        assert_ne!(first, second);
+        assert!(work.join(&first).join("Video/P1000002.MOV").exists());
+        // Replace the last: it is deleted, a fresh copy is made.
+        let plan = e.run("copy.plan", args.clone()).unwrap();
+        assert_eq!(plan["last"]["folder"], second.to_string_lossy().as_ref());
+        let mut replace = args.clone();
+        replace["replace"] = json!(true);
+        let third = copy(&mut e, replace);
+        assert!(work.join(&third).join("Video/P1000002.MOV").exists());
+        assert!(work.join(&first).exists());
+        let dirs = std::fs::read_dir(&work).unwrap().count();
+        assert_eq!(dirs, 2);
+        // An unfinished copy is resumed in its own folder.
+        e.copy_finished(false);
+        let plan = e.run("copy.plan", args.clone()).unwrap();
+        assert_eq!(plan["resume"], true);
+        assert_eq!(copy(&mut e, args), third);
     }
 }

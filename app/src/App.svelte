@@ -34,12 +34,17 @@
   });
 
   const dests = $derived([session.work, session.backup].filter(Boolean));
-  const canCopy = $derived(!!session.scan && !!session.work && !!session.plan?.project && !!session.plan?.count && !copy.running);
+  const canCopy = $derived(!!session.scan && !!session.work && !!session.plan?.folder && !!session.plan?.count && !copy.running);
 
-  async function start() {
+  async function start(replace = false) {
     tab = 'copy';
-    await startCopy({ project: session.project, dests });
+    await startCopy({ project: session.project, dests, replace });
   }
+
+  // After a copy, the plan knows it (to resume or replace it).
+  $effect(() => {
+    if (copy.report || copy.error) refresh();
+  });
 
   function onkeydown(e: KeyboardEvent) {
     const mod = e.metaKey || e.ctrlKey;
@@ -91,7 +96,7 @@
       {#if copy.running}
         <button class="btn" onclick={() => (tab = 'copy')}>{t('copy.copying')} {copy.progress ? Math.round((copy.progress.workDone / copy.progress.workTotal) * 100) : 0} %</button>
       {:else}
-        <button class="btn-primary" disabled={!canCopy} onclick={start}>{t('action.startCopy')}</button>
+        <button class="btn-primary" disabled={!canCopy} onclick={() => start()}>{t('action.startCopy')}</button>
       {/if}
     </footer>
   {/if}

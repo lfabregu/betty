@@ -40,6 +40,7 @@ pub struct Engine {
     pub(crate) options: plan::Options,
     /// Where the user's own presets are kept (one JSON file each).
     pub(crate) presets_dir: Option<std::path::PathBuf>,
+    pub(crate) last: Option<plan::LastCopy>,
 }
 
 impl Engine {

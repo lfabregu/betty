@@ -38,16 +38,15 @@ impl Journal {
         Ok(Self { entries, out })
     }
 
-    /// Planned paths already verified in a project folder, without opening
-    /// the journal for writing.
-    pub fn entries(project: &Path) -> Option<std::collections::HashSet<String>> {
+    /// Files written by a copy (paths inside the destination).
+    pub fn files(project: &Path) -> Option<Vec<String>> {
         let f = File::open(project.join(".betty").join("journal.jsonl")).ok()?;
         Some(
             BufReader::new(f)
                 .lines()
                 .map_while(Result::ok)
                 .filter_map(|l| serde_json::from_str::<Entry>(&l).ok())
-                .map(|e| e.rel)
+                .map(|e| e.file)
                 .collect(),
         )
     }

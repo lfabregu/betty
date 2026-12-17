@@ -6,7 +6,7 @@ use betty_copy::{Item, Job};
 use betty_detect::{Scan, ScannedFile};
 use betty_media::{photo_format, MediaKind};
 use betty_structure::{clean_name, route_in, FileFacts, FolderId, Structure};
-use chrono::{Local, TimeZone};
+use chrono::Local;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -24,6 +24,9 @@ pub struct PlanArgs {
     /// Camera system files (PANA_GRP…). Off by default.
     #[serde(default)]
     pub other: bool,
+    /// Delete the last copy of this session before copying.
+    #[serde(default)]
+    pub replace: bool,
 }
 
 fn yes() -> bool {
@@ -155,22 +158,56 @@ pub fn counts(c: &Ctx) -> BTreeMap<FolderId, usize> {
     out
 }
 
+/// The last copy of this session: to resume it, or to replace it.
+#[derive(Debug, Clone)]
+pub struct LastCopy {
+    /// The name typed for it (empty if none).
+    pub name: String,
+    pub folder: PathBuf,
+    pub dests: Vec<PathBuf>,
+    /// Finished and verified. If not, copying again resumes it.
+    pub done: bool,
+}
+
+/// `YYYY-MM-DD_HHhMM` at the time of the copy, then the name if any.
+fn stamped(name: &str) -> Result<String, CommandError> {
+    let now = Local::now().format("%Y-%m-%d_%Hh%M").to_string();
+    Ok(if name.trim().is_empty() { now } else { format!("{now}_{}", clean_name(name)?) })
+}
+
 impl Engine {
-    /// The copy job for the current card, structure and options.
-    pub fn copy_job(&self, args: serde_json::Value) -> Result<Job, CommandError> {
+    /// The folder a copy to `a.dests` would use. Each copy gets its own
+    /// folder, stamped with the computer's clock; only an unfinished copy
+    /// is resumed in place.
+    pub(crate) fn copy_folder(&self, a: &PlanArgs) -> Result<(PathBuf, bool), CommandError> {
+        if let Some(l) = &self.last {
+            if !a.replace && !l.done && l.dests == a.dests && l.name == a.project.trim() {
+                return Ok((l.folder.clone(), true));
+            }
+        }
+        let name = stamped(&a.project)?;
+        Ok((PathBuf::from(betty_copy::free_project(&a.dests, &name)), false))
+    }
+
+    /// The copy job for the current card, structure and options. With
+    /// `replace`, the last copy of this session is deleted first.
+    pub fn copy_job(&mut self, args: serde_json::Value) -> Result<Job, CommandError> {
         let a: PlanArgs = serde_json::from_value(args)?;
-        let c = self.ctx()?;
-        let (scan, s) = (c.scan, c.s);
-        let wanted = clean_name(&a.project)?;
         if a.dests.is_empty() {
             return Err(CommandError::State("no destination"));
         }
-        let planned = routes(&c, &a);
-        // Never mix two dérushs: an existing folder is reused only to resume
-        // this very copy; otherwise the project gets a number.
-        let rels: Vec<PathBuf> = planned.iter().map(|(_, r)| r.clone()).collect();
-        let project = PathBuf::from(betty_copy::free_project(&a.dests, &wanted, &rels));
-        let items = planned
+        self.ctx()?;
+        if a.replace {
+            if let Some(l) = self.last.take() {
+                for d in &l.dests {
+                    betty_copy::remove(d, &l.folder)?;
+                }
+            }
+        }
+        let (project, _) = self.copy_folder(&a)?;
+        let c = self.ctx()?;
+        let (scan, s) = (c.scan, c.s);
+        let items = routes(&c, &a)
             .into_iter()
             .map(|(i, rel)| {
                 let f = &scan.files[i];
@@ -178,18 +215,17 @@ impl Engine {
             })
             .collect();
         let dirs = s.dirs().into_iter().map(|d| project.join(d.iter().collect::<PathBuf>())).collect();
+        self.last = Some(LastCopy { name: a.project.trim().to_string(), folder: project.clone(), dests: a.dests.clone(), done: false });
         Ok(Job { items, dests: a.dests, project, dirs })
     }
-}
 
-/// `YYYY-MM-DD_HHhMM` from the oldest photo, video or audio file, else now:
-/// two dérushs of the same day get different names.
-pub fn suggested_project(scan: &Scan) -> String {
-    let oldest = scan.files.iter().filter(|f| is_media(f)).filter_map(|f| f.modified).min();
-    let day = oldest
-        .and_then(|s| Local.timestamp_opt(s as i64, 0).single())
-        .unwrap_or_else(Local::now);
-    day.format("%Y-%m-%d_%Hh%M").to_string()
+    /// Called when a copy ends: a verified copy is done; any other is
+    /// resumed by the next copy.
+    pub fn copy_finished(&mut self, ok: bool) {
+        if let Some(l) = &mut self.last {
+            l.done = ok;
+        }
+    }
 }
 
 /// A run of files shot close together. A gap longer than the threshold

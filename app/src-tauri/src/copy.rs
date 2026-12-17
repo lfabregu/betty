@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 #[derive(Default)]
 pub struct CopyState {
@@ -19,7 +19,7 @@ pub fn copy_start(app: AppHandle, engine: State<'_, Mutex<Engine>>, copy: State<
     if copy.running.swap(true, Ordering::SeqCst) {
         return Err("a copy is already running".into());
     }
-    let job = engine.lock().map_err(|_| "engine unavailable".to_string()).and_then(|e| e.copy_job(args).map_err(|e| e.to_string()));
+    let job = engine.lock().map_err(|_| "engine unavailable".to_string()).and_then(|mut e| e.copy_job(args).map_err(|e| e.to_string()));
     let job = match job {
         Ok(j) => j,
         Err(e) => {
@@ -38,6 +38,10 @@ pub fn copy_start(app: AppHandle, engine: State<'_, Mutex<Engine>>, copy: State<
                 let _ = app.emit("copy-progress", p);
             }
         });
+        // A verified copy is done; any other is resumed by the next one.
+        if let Ok(mut e) = app.state::<Mutex<Engine>>().lock() {
+            e.copy_finished(result.as_ref().is_ok_and(|r| r.ok()));
+        }
         running.store(false, Ordering::SeqCst);
         let _ = match result {
             Ok(r) => app.emit("copy-done", r),

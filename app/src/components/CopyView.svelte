@@ -4,14 +4,15 @@
   import { session } from '../lib/session.svelte';
   import { t } from '../lib/i18n.svelte';
   import { bytes, duration } from '../lib/format';
+  import ReplaceLast from './ReplaceLast.svelte';
 
-  let { canCopy, onstart }: { canCopy: boolean; onstart: () => void } = $props();
+  let { canCopy, onstart }: { canCopy: boolean; onstart: (replace?: boolean) => void } = $props();
 
   const plan = $derived(session.plan);
   const p = $derived(copy.progress);
   const r = $derived(copy.report);
-  // A name already used at the destination gets a number: show the real one.
-  const folder = $derived(session.plan?.folder || session.project);
+  // Each copy has its own folder, stamped at the time of the copy.
+  const folder = $derived(session.plan?.folder || '');
   const started = $derived(copy.running || !!r);
   const pct = $derived(r && !r.cancelled ? 100 : p && p.workTotal ? (p.workDone / p.workTotal) * 100 : 0);
   const stats = $derived.by(() => {
@@ -127,7 +128,12 @@
       <button class="btn" onclick={cancelCopy}>{t('action.stop')}</button>
     {:else}
       {#if r && (r.cancelled || r.failed.length)}<span class="muted small">{t('copy.resumeHint')}</span>{/if}
-      <button class="btn-primary" disabled={!canCopy} onclick={onstart}>{r ? t('copy.again') : t('action.startCopy')}</button>
+      <button class="btn-primary" disabled={!canCopy} onclick={() => onstart()}>
+        {plan?.resume ? t('copy.resume') : r ? t('copy.again') : t('action.startCopy')}
+      </button>
+      {#if plan?.last}
+        <ReplaceLast folder={plan.last.folder} disabled={!canCopy} onreplace={() => onstart(true)} />
+      {/if}
     {/if}
     {#if copy.error}<span class="bad small">{copy.error}</span>{/if}
   </aside>

@@ -109,15 +109,36 @@ fn source_is_never_touched() {
 }
 
 #[test]
-fn a_second_derush_never_mixes_with_the_first() {
+fn a_second_copy_never_mixes_with_the_first() {
     let base = tmp("unique");
     let items = card(&base.join("card"), &[("A.MOV", 100)]);
-    let rels = vec![PathBuf::from("Video/A.MOV")];
     let dests = vec![base.join("work")];
-    assert_eq!(free_project(&dests, "Shoot", &rels), "Shoot");
+    assert_eq!(free_project(&dests, "Shoot"), "Shoot");
     run(&job(items, dests.clone()), &AtomicBool::new(false), |_| {}).unwrap();
-    // Same copy again (resume): same folder.
-    assert_eq!(free_project(&dests, "Shoot", &rels), "Shoot");
-    // Another card, same name: a new folder.
-    assert_eq!(free_project(&dests, "Shoot", &[PathBuf::from("Video/B.MOV")]), "Shoot_2");
+    assert_eq!(free_project(&dests, "Shoot"), "Shoot_2");
+}
+
+#[test]
+fn removing_a_copy_keeps_what_betty_did_not_write() {
+    let base = tmp("remove");
+    let items = card(&base.join("card"), &[("A.MOV", 100), ("B.MOV", 50)]);
+    let work = base.join("work");
+    run(&job(items, vec![work.clone()]), &AtomicBool::new(false), |_| {}).unwrap();
+    let mine = work.join("Shoot/Video/notes.txt");
+    fs::write(&mine, "keep me").unwrap();
+    assert_eq!(remove(&work, Path::new("Shoot")).unwrap(), 2);
+    assert!(mine.exists());
+    assert!(!work.join("Shoot/Video/A.MOV").exists());
+    assert!(!work.join("Shoot/.betty").exists());
+    assert!(!work.join("Shoot/Export").exists());
+    // Without the note, nothing is left at all.
+    fs::remove_file(&mine).unwrap();
+    let items = card(&base.join("card"), &[("A.MOV", 100)]);
+    run(&job(items, vec![work.clone()]), &AtomicBool::new(false), |_| {}).unwrap();
+    remove(&work, Path::new("Shoot")).unwrap();
+    assert!(!work.join("Shoot").exists());
+    // A folder Betty did not make is never touched.
+    fs::create_dir_all(work.join("Other")).unwrap();
+    assert_eq!(remove(&work, Path::new("Other")).unwrap(), 0);
+    assert!(work.join("Other").exists());
 }

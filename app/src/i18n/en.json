@@ -16,7 +16,7 @@
   "structure.empty": "Sorted by type · add a folder or pick a preset",
   "preset": "Preset",
   "preset.none": "No preset",
-  "project": "Project",
+  "project": "Name",
   "card.none": "No card found",
   "card.readOnly": "Read-only",
   "card.select": "Select a card",
@@ -150,7 +150,7 @@
   "copy.kv.renamed": "Renamed (name taken)",
   "copy.kv.excluded": "Left out",
   "copy.kv.check": "Check",
-  "copy.again": "Copy again",
+  "copy.again": "New copy",
   "preset.mine": "My presets",
   "preset.name": "Preset name",
   "preset.save": "Save",
@@ -168,5 +168,9 @@
   "preset.bad": "This file is not a Betty preset.",
   "action.done": "Done",
   "option.byCamera": "Sub-folder per camera",
-  "meta.camera": "Camera"
+  "meta.camera": "Camera",
+  "project.placeholder": "Optional · time-stamped at copy",
+  "copy.resume": "Resume copy",
+  "copy.replace": "Replace last copy",
+  "copy.replaceConfirm": "Delete {name} and copy again?"
 }

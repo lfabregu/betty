@@ -48,7 +48,7 @@ export const loadStructure = () => structureCommand('structure.get');
 
 export async function setScan(scan: ScanResult) {
   session.scan = scan;
-  session.project = scan.project;
+  session.project = '';
   session.selected = new Set();
   session.focus = null;
   await loadStructure();

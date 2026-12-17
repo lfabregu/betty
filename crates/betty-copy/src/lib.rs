@@ -98,25 +98,53 @@ impl Report {
     }
 }
 
-/// The project folder to copy into. `wanted` is used if it is free in every
-/// destination, or if it already holds this very copy (to resume it).
-/// Otherwise `wanted_2`, `wanted_3`…: two dérushs never mix.
-pub fn free_project(dests: &[PathBuf], wanted: &str, rels: &[PathBuf]) -> String {
-    let usable = |name: &str| {
+/// The project folder to copy into: `wanted` if it is free (absent or
+/// empty) in every destination, else `wanted_2`, `wanted_3`…
+/// Two copies never share a folder.
+pub fn free_project(dests: &[PathBuf], wanted: &str) -> String {
+    let free = |name: &str| {
         dests.iter().all(|d| {
             let dir = d.join(name);
-            if !dir.exists() || fs::read_dir(&dir).map(|mut r| r.next().is_none()).unwrap_or(false) {
-                return true;
-            }
-            journal::Journal::entries(&dir).is_some_and(|done| {
-                rels.iter().any(|r| done.contains(&format!("{name}/{}", r.to_string_lossy().replace('\\', "/"))))
-            })
+            !dir.exists() || fs::read_dir(&dir).map(|mut r| r.next().is_none()).unwrap_or(false)
         })
     };
     (1..)
         .map(|n| if n == 1 { wanted.to_string() } else { format!("{wanted}_{n}") })
-        .find(|name| usable(name))
+        .find(|name| free(name))
         .unwrap_or_else(|| wanted.to_string())
+}
+
+/// Deletes a copy Betty made: only the files its journal lists, its report
+/// and journal, then the folders left empty. Anything else is kept.
+/// Returns the number of files deleted.
+pub fn remove(dest: &Path, project: &Path) -> io::Result<usize> {
+    let dir = dest.join(project);
+    let Some(files) = journal::Journal::files(&dir) else {
+        return Ok(0); // Not a Betty copy: touch nothing.
+    };
+    let mut n = 0;
+    for f in files {
+        let path = dest.join(&f);
+        // Never outside the project folder.
+        if path.starts_with(&dir) && fs::remove_file(&path).is_ok() {
+            n += 1;
+        }
+    }
+    let _ = fs::remove_file(dir.join(report::FILE_NAME));
+    fs::remove_dir_all(dir.join(".betty"))?;
+    remove_empty_dirs(&dir);
+    Ok(n)
+}
+
+fn remove_empty_dirs(dir: &Path) {
+    if let Ok(entries) = fs::read_dir(dir) {
+        for e in entries.flatten() {
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                remove_empty_dirs(&e.path());
+            }
+        }
+    }
+    let _ = fs::remove_dir(dir); // Fails, as wanted, when not empty.
 }
 
 /// Runs a copy job. `on_progress` is called often; throttle on the caller side.

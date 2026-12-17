@@ -10,7 +10,7 @@ export type MediaTotals = {
   photos: number; videos: number; audio: number; sidecars: number; other: number; bytes: number;
 };
 export type Volume = { path: string; name: string; card: string | null };
-export type ScanResult = { root: string; card: string | null; totals: MediaTotals; files: number; project: string };
+export type ScanResult = { root: string; card: string | null; totals: MediaTotals; files: number };
 export type Rule = { type: 'fixed' | 'manual' | 'match' | 'splitBy'; by?: string; kind?: string; format?: string };
 export type Folder = { id: number; name: string; parent: number | null; rule: Rule };
 export type StructureState = {
@@ -29,4 +29,4 @@ export type MediaFile = {
 export type Group = { start: number; end: number; files: string[] };
 
 export type PlanFile = { source: string; dest: string; size: number; kind: string; modified: number | null };
-export type Plan = { project: string; folder: string; count: number; bytes: number; files: PlanFile[]; skipped: number; excluded: number };
+export type Plan = { project: string; folder: string; resume: boolean; last: { folder: string; done: boolean } | null; count: number; bytes: number; files: PlanFile[]; skipped: number; excluded: number };

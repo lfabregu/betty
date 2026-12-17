@@ -31,7 +31,7 @@ listen<string>('copy-error', (e) => {
   copy.running = false;
 });
 
-export async function startCopy(args: { project: string; dests: string[] }) {
+export async function startCopy(args: { project: string; dests: string[]; replace?: boolean }) {
   copy.report = null;
   copy.error = '';
   copy.progress = null;
