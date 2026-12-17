@@ -4,11 +4,9 @@
 
   let { work = $bindable(''), backup = $bindable(''), next = false }: { work?: string; backup?: string; next?: boolean } = $props();
 
-  // Remember the last drives used: the same ones come back shoot after shoot.
-  work ||= localStorage.getItem('betty.dest.work') ?? '';
-  backup ||= localStorage.getItem('betty.dest.backup') ?? '';
-  $effect(() => localStorage.setItem('betty.dest.work', work));
-  $effect(() => localStorage.setItem('betty.dest.backup', backup));
+  // Each launch starts clean: destinations are not remembered.
+  localStorage.removeItem('betty.dest.work');
+  localStorage.removeItem('betty.dest.backup');
 
   const name = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 

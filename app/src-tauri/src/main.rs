@@ -10,6 +10,7 @@ mod uninstall;
 use betty_core::Engine;
 use serde_json::Value;
 use std::sync::Mutex;
+use tauri::Manager;
 
 #[tauri::command]
 async fn run(engine: tauri::State<'_, Mutex<Engine>>, name: String, args: Value) -> Result<Value, String> {
@@ -29,6 +30,15 @@ fn main() {
         .manage(Mutex::new(Engine::new()))
         .manage(copy::CopyState::default())
         .invoke_handler(tauri::generate_handler![run, copy::copy_start, copy::copy_cancel, thumbs::thumb, uninstall::uninstall])
-        .run(tauri::generate_context!())
-        .expect("failed to start Betty");
+        .build(tauri::generate_context!())
+        .expect("failed to start Betty")
+        .run(|app, event| {
+            // Quitting leaves nothing behind but settings: thumbnails go.
+            // Copy journals live in the destinations, so resume still works.
+            if let tauri::RunEvent::Exit = event {
+                if let Ok(dir) = app.path().app_cache_dir() {
+                    let _ = std::fs::remove_dir_all(dir.join("thumbs"));
+                }
+            }
+        });
 }
