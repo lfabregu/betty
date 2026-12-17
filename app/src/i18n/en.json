@@ -175,5 +175,6 @@
   "copy.replaceConfirm": "Delete {name} and copy again?",
   "kinds": "To copy",
   "summary.unplaced": "{n} not in the structure, not copied",
-  "summary.unplaced.one": "{n} not in the structure, not copied"
+  "summary.unplaced.one": "{n} not in the structure, not copied",
+  "kinds.all": "All"
 }

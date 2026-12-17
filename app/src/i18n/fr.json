@@ -175,5 +175,6 @@
   "copy.replaceConfirm": "Supprimer {name} et recopier ?",
   "kinds": "À copier",
   "summary.unplaced": "{n} hors structure, non copiés",
-  "summary.unplaced.one": "{n} hors structure, non copié"
+  "summary.unplaced.one": "{n} hors structure, non copié",
+  "kinds.all": "Tout"
 }

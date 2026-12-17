@@ -4,11 +4,20 @@
   import { t } from '../lib/i18n.svelte';
   import Toggle from './Toggle.svelte';
 
+  const k = session.kinds;
+  // On when everything is on; switching it sets all three.
+  const all = $derived(k.photo && k.video && k.audio);
+  function setAll(on: boolean) {
+    k.photo = k.video = k.audio = on;
+  }
+
   const count = (k: 'photo' | 'video' | 'audio') => session.files.filter((f) => f.kind === k && !f.rawOf).length;
 </script>
 
 <section>
   <h2 class="label">{t('kinds')}</h2>
+  <Toggle bind:checked={() => all, setAll} label={t('kinds.all')} />
+  <hr />
   <Toggle bind:checked={session.kinds.photo} label={`${t('filter.photo')}${session.scan ? ` · ${count('photo')}` : ''}`} />
   <Toggle bind:checked={session.kinds.video} label={`${t('filter.video')}${session.scan ? ` · ${count('video')}` : ''}`} />
   <Toggle bind:checked={session.kinds.audio} label={`${t('filter.audio')}${session.scan ? ` · ${count('audio')}` : ''}`} />
@@ -16,4 +25,5 @@
 
 <style>
   section { display: flex; flex-direction: column; gap: 8px; }
+  hr { border: none; border-top: 1px solid var(--line); margin: 0; }
 </style>
