@@ -41,6 +41,8 @@ async fn run(app: tauri::AppHandle, window: tauri::Window, name: String, args: V
 
 fn main() {
     tauri::Builder::default()
+        // One Betty at a time: opening it again shows the running one.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| tray::show_main(app)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_opener::init())

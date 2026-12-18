@@ -44,7 +44,7 @@ impl Camera {
         if self.make.is_empty() {
             self.model.clone()
         } else {
-            format!("{}_{}", self.make, self.model)
+            format!("{}_{}", self.make.replace(' ', "_"), self.model)
         }
     }
 }
@@ -231,7 +231,30 @@ fn audio(path: &Path) -> io::Result<Option<Camera>> {
         }
         at += 8 + size + (size & 1);
     }
-    Ok(originator.and_then(|o| Camera::named(&o, None)))
+    Ok(originator.and_then(|o| recorder(&o)))
+}
+
+/// A recorder's bext Originator: "SoundDev: MixPre-3 II TE09211234" →
+/// Sound Devices, MixPre-3-II, serial TE09211234. Without a maker prefix,
+/// the whole text is the model.
+fn recorder(o: &str) -> Option<Camera> {
+    let Some((maker, rest)) = o.split_once(':') else { return Camera::named(o, None) };
+    let mut words: Vec<&str> = rest.split_whitespace().collect();
+    let serial = match words.last() {
+        Some(w) if words.len() > 1 && w.len() >= 6 && w.chars().any(|c| c.is_ascii_digit()) && w.chars().any(|c| c.is_ascii_alphabetic()) => {
+            words.pop().map(str::to_string)
+        }
+        _ => None,
+    };
+    let make = match maker.trim().to_ascii_lowercase().as_str() {
+        "sounddev" | "sound devices" => "Sound Devices".to_string(),
+        m => brand(m),
+    };
+    let model = model_name(&make, &words.join(" "));
+    if model.is_empty() {
+        return None;
+    }
+    Some(if make.is_empty() { Camera::built(String::new(), model, serial) } else { Camera::built(make, model, serial) })
 }
 
 /// A QuickTime user-data string: box `©mak`, then length, language, text.
@@ -308,6 +331,14 @@ mod tests {
         let p = std::env::temp_dir().join(format!("betty-meta-{}.wav", std::process::id()));
         std::fs::write(&p, wav).unwrap();
         assert_eq!(camera(&p, None).unwrap().folder(), "MixPre-6-II");
+    }
+
+    #[test]
+    fn mixpre_originator() {
+        let c = recorder("SoundDev: MixPre-3 II TE09211234").unwrap();
+        assert_eq!((c.make.as_str(), c.model.as_str(), c.serial.as_deref()), ("Sound Devices", "MixPre-3-II", Some("TE09211234")));
+        assert_eq!(c.folder(), "Sound_Devices_MixPre-3-II");
+        assert_eq!(recorder("ZOOM: F3").unwrap().folder(), "Zoom_F3");
     }
 
     #[test]

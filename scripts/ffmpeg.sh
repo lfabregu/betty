@@ -43,7 +43,7 @@ COMMON=(
   --enable-parser=h264,hevc,aac,ac3,mpegaudio,mjpeg,mpeg4video,mpegvideo,dnxhd,vp9,flac,opus,vorbis
   --enable-encoder=aac,mjpeg
   --enable-muxer=mp4,mjpeg
-  --enable-filter=scale,format,setsar,trim,hstack,aresample,aformat,anull,null,atrim,transpose,hflip,vflip
+  --enable-filter=scale,format,setsar,trim,hstack,aresample,aformat,anull,null,atrim,pan,transpose,hflip,vflip
   --enable-swscale --enable-swresample
 )
 
