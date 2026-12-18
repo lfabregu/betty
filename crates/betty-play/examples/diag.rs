@@ -39,7 +39,13 @@ fn main() {
         }
         let t = Instant::now();
         match betty_play::strip(p, &info, 240) {
-            Ok(j) => println!("strip: {} bytes in {:?}", j.len(), t.elapsed()),
+            Ok(j) => {
+                println!("strip: {} bytes in {:?}", j.len(), t.elapsed());
+                // BETTY_STRIP=<file.jpg> keeps the strip to look at it.
+                if let Some(out) = std::env::var_os("BETTY_STRIP") {
+                    let _ = std::fs::write(out, &j);
+                }
+            }
             Err(e) => println!("strip failed: {e}"),
         }
     }

@@ -318,6 +318,9 @@ dependencies = [
 [[package]]
 name = "betty-play"
 version = "0.7.2"
+dependencies = [
+ "jpeg-encoder",
+]
 
 [[package]]
 name = "betty-structure"

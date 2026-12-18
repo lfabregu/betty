@@ -216,35 +216,62 @@ fn spawn(src: &Path, video: bool, hw: bool, sound: Sound, start: f64, encoder: u
 
 /// [`STRIP`] frames side by side (JPEG), evenly spread over the rush, each
 /// `width` pixels wide. Each frame is the keyframe nearest a seek point:
-/// one picture decoded per frame, so a long rush costs the same as a short one.
+/// one picture decoded per frame, so a long rush costs the same as a short
+/// one. The frames are decoded at the same time, one FFmpeg each: a single
+/// 4K 10-bit keyframe keeps one core busy, so ten in a row took 4 s.
 pub fn strip(src: &Path, info: &Info, width: u32) -> io::Result<Vec<u8>> {
     if info.video.is_none() || info.duration <= 0.0 {
         return Err(io::Error::other("nothing to scrub"));
     }
-    let mut c = command()?;
-    // Keyframes land before the seek points: keep their own times, or
-    // FFmpeg drops them as negative.
-    c.args(["-v", "error", "-copyts"]);
-    let mut graph = String::new();
+    let width = width.max(2) & !1;
+    let hw = hardware(info);
+    let mut children = Vec::with_capacity(STRIP);
     for i in 0..STRIP {
         let t = info.duration * (i as f64 + 0.5) / STRIP as f64;
-        if hardware(info) {
+        let mut c = command()?;
+        // Keyframes land before the seek points: keep their own times, or
+        // FFmpeg drops them as negative.
+        c.args(["-v", "error", "-copyts", "-threads", "1"]);
+        if hw {
             hwaccel(&mut c);
         }
-        c.args(["-skip_frame", "nokey", "-noaccurate_seek", "-ss", &format!("{t:.3}")]).arg("-i").arg(src);
-        graph += &format!("[{i}:v:0]scale={width}:-2:flags=fast_bilinear,setsar=1,trim=end_frame=1[f{i}];");
+        c.args(["-skip_frame", "nokey", "-noaccurate_seek", "-ss", &format!("{t:.3}")])
+            .arg("-i")
+            .arg(src)
+            .args(["-map", "0:v:0", "-vf", &format!("scale={width}:-2:flags=fast_bilinear"), "-frames:v", "1"])
+            .args(["-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        children.push(c.spawn()?);
     }
-    graph += &(0..STRIP).map(|i| format!("[f{i}]")).collect::<String>();
-    graph += &format!("hstack=inputs={STRIP}[out]");
-    let out = c
-        .args(["-filter_complex", &graph, "-map", "[out]", "-frames:v", "1", "-q:v", "5", "-f", "mjpeg", "pipe:1"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()?;
-    if out.stdout.is_empty() {
+    // Rotated rushes come out upright: the height is read from the size.
+    let row = width as usize * 3;
+    let frames: Vec<Vec<u8>> = children
+        .into_iter()
+        .map(|c| c.wait_with_output().map(|o| o.stdout).unwrap_or_default())
+        .collect();
+    let Some(h) = frames.iter().map(|f| f.len() / row).filter(|&h| h > 0).max() else {
         return Err(io::Error::other("no frames"));
+    };
+    let size = row * h;
+    // A seek point past the last keyframe repeats the frame before it.
+    let mut last: Option<&[u8]> = frames.iter().find(|f| f.len() == size).map(|f| f.as_slice());
+    let mut rgb = vec![0u8; size * STRIP];
+    for (i, f) in frames.iter().enumerate() {
+        if f.len() == size {
+            last = Some(f);
+        }
+        let Some(f) = last else { continue };
+        for y in 0..h {
+            let at = y * row * STRIP + i * row;
+            rgb[at..at + row].copy_from_slice(&f[y * row..(y + 1) * row]);
+        }
     }
-    Ok(out.stdout)
+    let mut out = Vec::with_capacity(size / 4);
+    jpeg_encoder::Encoder::new(&mut out, 75)
+        .encode(&rgb, (width as usize * STRIP) as u16, h as u16, jpeg_encoder::ColorType::Rgb)
+        .map_err(io::Error::other)?;
+    Ok(out)
 }
 
 #[cfg(test)]

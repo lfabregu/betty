@@ -202,7 +202,8 @@ pub fn counts(c: &Ctx) -> BTreeMap<FolderId, usize> {
         if !is_media(f) || !wants(c, f.kind) || s.excluded.contains(&key(f)) {
             continue;
         }
-        let (_, r) = place_full(c, i);
+        // Only the route: no file path to build.
+        let r = route_full(s, &facts(c, i));
         if c.sorts && r.folder.is_none() {
             continue;
         }
