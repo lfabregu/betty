@@ -206,5 +206,10 @@
   "player.unmute": "Unmute",
   "player.proxy": "Preview",
   "player.proxyHint": "Light version, the original is untouched",
-  "player.error": "Can't play this file"
+  "player.error": "Can't play this file",
+  "browser.grid": "Thumbnails",
+  "browser.list": "List",
+  "browser.pickFolder": "Select the whole folder",
+  "list.name": "Name",
+  "list.type": "Type"
 }

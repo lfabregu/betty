@@ -206,5 +206,10 @@
   "player.unmute": "Remettre le son",
   "player.proxy": "Aperçu",
   "player.proxyHint": "Version légère, l'original reste intact",
-  "player.error": "Lecture impossible"
+  "player.error": "Lecture impossible",
+  "browser.grid": "Vignettes",
+  "browser.list": "Liste",
+  "browser.pickFolder": "Sélectionner tout le dossier",
+  "list.name": "Nom",
+  "list.type": "Type"
 }

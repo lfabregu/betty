@@ -136,7 +136,7 @@
     <span class="note">{t('player.error')}</span>
   {:else if !playing && !waiting}
     <button class="big" onclick={toggle} aria-label={t('player.play')}>
-      <svg width="22" height="22" viewBox="0 0 22 22"><path d="M7 4.5v13l11-6.5z" fill="currentColor"/></svg>
+      <svg width="22" height="22" viewBox="0 0 22 22"><path d="M8 4.5v13l10.5-6.5z" fill="currentColor"/></svg>
     </button>
   {:else if waiting && playing}
     <span class="spin" aria-hidden="true"></span>
@@ -190,7 +190,6 @@
     background: rgba(20, 20, 20, 0.72); color: #fff; border: 1px solid rgba(255, 255, 255, 0.14);
     backdrop-filter: blur(8px); transition: transform 0.12s, background 0.12s;
   }
-  .big svg { margin-left: 3px; }
   .big:hover { transform: scale(1.06); background: rgba(40, 40, 40, 0.85); }
   .note { position: absolute; font-size: var(--size-small); color: var(--text-muted); }
   .spin {
