@@ -88,6 +88,18 @@ pub fn preview_close(pb: State<'_, Playback>, id: u32) {
     drop(p);
 }
 
+/// Player trace, kept in the app's log folder (Betty.log) for diagnosis.
+#[tauri::command]
+pub fn player_log(app: AppHandle, msg: String) {
+    use std::io::Write;
+    let Ok(dir) = app.path().app_log_dir() else { return };
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("player.log")) {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let _ = writeln!(f, "{t} {msg}");
+    }
+}
+
 /// Frame strip for hover scrubbing, kept in the thumbnail cache.
 #[tauri::command]
 pub async fn scrub(app: AppHandle, engine: State<'_, Mutex<Engine>>, pb: State<'_, Playback>, key: String) -> Result<String, String> {

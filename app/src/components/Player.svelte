@@ -2,7 +2,7 @@
   // The viewer's player: the original file when the window can read it,
   // else Betty's light preview. Same controls either way.
   import { onDestroy } from 'svelte';
-  import { mediaInfo, mediaUrl, Preview, type MediaInfo } from '../lib/player';
+  import { mediaInfo, mediaUrl, Preview, trace, type MediaInfo } from '../lib/player';
   import { thumb } from '../lib/thumbs';
   import { t } from '../lib/i18n.svelte';
 
@@ -26,6 +26,7 @@
     if (kind === 'video') thumb(key, 1280).then((s) => (poster = s), () => {});
     mediaInfo(key).then(
       (i) => {
+        trace(`info ${key} ${JSON.stringify(i)}`);
         info = i;
         if (i.direct) {
           mode = 'direct';
@@ -55,7 +56,8 @@
       await preview.start(at);
       if (at > 0) video.currentTime = at;
       if (play) await video.play();
-    } catch {
+    } catch (e) {
+      trace(`start failed: ${e}`);
       failed = true;
     }
   }
