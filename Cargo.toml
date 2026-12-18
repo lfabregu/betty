@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*", "app/src-tauri"]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/lfabregu/betty"
@@ -19,6 +19,7 @@ betty-core = { path = "crates/betty-core" }
 betty-copy = { path = "crates/betty-copy" }
 betty-thumbs = { path = "crates/betty-thumbs" }
 betty-meta = { path = "crates/betty-meta" }
+betty-play = { path = "crates/betty-play" }
 
 [profile.release]
 lto = true

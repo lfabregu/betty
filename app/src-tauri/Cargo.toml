@@ -16,6 +16,7 @@ betty-core.workspace = true
 betty-detect.workspace = true
 betty-copy.workspace = true
 betty-thumbs.workspace = true
+betty-play.workspace = true
 base64 = "0.22"
 tauri-plugin-process = "2"
 tauri-plugin-opener = "2"

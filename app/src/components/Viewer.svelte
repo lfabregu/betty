@@ -1,5 +1,6 @@
 <script lang="ts">
   import Thumb from './Thumb.svelte';
+  import Player from './Player.svelte';
   import { session } from '../lib/session.svelte';
   import { t } from '../lib/i18n.svelte';
   import { bytes } from '../lib/format';
@@ -12,7 +13,9 @@
 <section class="viewer">
   <div class="stage">
     {#if f}
-      {#key f.key}<Thumb key={f.key} kind={f.kind} size={1280} />{/key}
+      {#key f.key}
+        {#if f.kind === 'photo'}<Thumb key={f.key} kind={f.kind} size={1280} />{:else}<Player key={f.key} kind={f.kind} />{/if}
+      {/key}
     {:else}
       <p class="muted">{t('viewer.empty')}</p>
     {/if}

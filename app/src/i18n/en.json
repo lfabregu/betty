@@ -198,5 +198,13 @@
   "derush.into": "Adding to {name}",
   "derush.close": "New dérush instead",
   "derush.anchor": "Landmark: this rush is in",
-  "derush.byOrder": "Sort by order"
+  "derush.byOrder": "Sort by order",
+  "player.play": "Play",
+  "player.pause": "Pause",
+  "player.position": "Position",
+  "player.mute": "Mute",
+  "player.unmute": "Unmute",
+  "player.proxy": "Preview",
+  "player.proxyHint": "Light version, the original is untouched",
+  "player.error": "Can't play this file"
 }

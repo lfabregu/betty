@@ -1,6 +1,8 @@
 // What the interface shows, refreshed from the engine after every action.
 // Selection and focus are view state; everything else comes from the engine.
 import { run, type MediaFile, type Plan, type ScanResult, type StructureState } from './engine';
+import { clearThumbs } from './thumbs';
+import { clearPlayback } from './player';
 
 export const session = $state({
   scan: null as ScanResult | null,
@@ -54,6 +56,7 @@ export const closeDerush = () => structureCommand('derush.close');
 export const anchor = (file: string | null, moment: string | null) => structureCommand('derush.anchor', { file, moment });
 
 export async function setScan(scan: ScanResult) {
+  forgetMedia();
   session.scan = scan;
   session.project = '';
   session.selected = new Set();
@@ -64,6 +67,7 @@ export async function setScan(scan: ScanResult) {
 
 /** The source is gone (ejected): back to the empty screen. */
 export function clearSource() {
+  forgetMedia();
   session.scan = null;
   session.files = [];
   session.plan = null;
@@ -72,6 +76,12 @@ export function clearSource() {
 }
 
 /** Opens a drive or folder as the source (also from the menu bar icon). */
+/** Keys are paths on the card: another card may reuse them. */
+function forgetMedia() {
+  clearThumbs();
+  clearPlayback();
+}
+
 export async function openSource(path: string) {
   if (session.scan?.root === path) return;
   await setScan(await run<ScanResult>('card.scan', { path }));

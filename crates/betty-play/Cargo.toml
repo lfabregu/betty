@@ -1,0 +1,8 @@
+[package]
+name = "betty-play"
+description = "Playback: finds Betty's FFmpeg, reads a rush's streams, makes a light preview stream and hover strips"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

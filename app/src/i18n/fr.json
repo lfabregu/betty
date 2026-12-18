@@ -198,5 +198,13 @@
   "derush.into": "Ajout à {name}",
   "derush.close": "Plutôt un nouveau dérush",
   "derush.anchor": "Repère : ce rush est dans",
-  "derush.byOrder": "Trier par ordre"
+  "derush.byOrder": "Trier par ordre",
+  "player.play": "Lire",
+  "player.pause": "Pause",
+  "player.position": "Position",
+  "player.mute": "Couper le son",
+  "player.unmute": "Remettre le son",
+  "player.proxy": "Aperçu",
+  "player.proxyHint": "Version légère, l'original reste intact",
+  "player.error": "Lecture impossible"
 }

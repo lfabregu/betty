@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod copy;
+mod play;
 mod thumbs;
 mod tray;
 mod uninstall;
@@ -78,7 +79,13 @@ fn main() {
             }
         })
         .manage(copy::CopyState::default())
-        .invoke_handler(tauri::generate_handler![run, copy::copy_start, copy::copy_cancel, thumbs::thumb, uninstall::uninstall, tray::full_betty, tray::quick_offload])
+        .manage(play::Playback::default())
+        // Rushes play from `media://`: the original file, read in pieces.
+        .register_asynchronous_uri_scheme_protocol("media", |ctx, req, responder| {
+            let app = ctx.app_handle().clone();
+            std::thread::spawn(move || responder.respond(play::serve(&app, &req)));
+        })
+        .invoke_handler(tauri::generate_handler![run, copy::copy_start, copy::copy_cancel, thumbs::thumb, play::media_info, play::preview_open, play::preview_read, play::preview_close, play::scrub, uninstall::uninstall, tray::full_betty, tray::quick_offload])
         .build(tauri::generate_context!())
         .expect("failed to start Betty")
         .run(|app, event| {
