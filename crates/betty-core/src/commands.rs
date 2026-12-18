@@ -69,7 +69,8 @@ fn scan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
         path: PathBuf,
     }
     let a: Args = serde_json::from_value(args)?;
-    let s = betty_detect::scan(&a.path)?;
+    let mut s = betty_detect::scan(&a.path)?;
+    crate::plan::recorder_clock(&mut s);
     let out = json!({
         "root": s.root,
         "card": betty_detect::card_kind(&s.root),

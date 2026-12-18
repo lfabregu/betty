@@ -234,6 +234,40 @@ fn audio(path: &Path) -> io::Result<Option<Camera>> {
     Ok(originator.and_then(|o| recorder(&o)))
 }
 
+/// When a sound recorder started the take, by its own clock: bext
+/// OriginationDate and OriginationTime ("2026-12-15", "15:04:52"), local time.
+/// The file's date can differ (MixPre writes it in another time zone).
+pub fn recorded_at(path: &Path) -> Option<String> {
+    let mut f = File::open(path).ok()?;
+    let mut h = [0u8; 12];
+    if f.read(&mut h).ok()? < 12 || &h[..4] != b"RIFF" || &h[8..] != b"WAVE" {
+        return None;
+    }
+    let len = f.metadata().ok()?.len();
+    let mut at = 12u64;
+    while at + 8 <= len {
+        let mut c = [0u8; 8];
+        f.seek(SeekFrom::Start(at)).ok()?;
+        f.read_exact(&mut c).ok()?;
+        let size = u32::from_le_bytes([c[4], c[5], c[6], c[7]]) as u64;
+        if &c[..4] == b"bext" && size >= 338 {
+            let mut b = [0u8; 338];
+            f.read_exact(&mut b).ok()?;
+            let date = std::str::from_utf8(&b[320..330]).ok()?;
+            let time = std::str::from_utf8(&b[330..338]).ok()?;
+            // Some recorders write ':' or '/' or ' ' as separators.
+            let norm = |s: &str, sep: char| s.chars().map(|ch| if ch.is_ascii_digit() { ch } else { sep }).collect::<String>();
+            let (d, t) = (norm(date, '-'), norm(time, ':'));
+            return d.chars().filter(char::is_ascii_digit).count().eq(&8).then(|| format!("{d} {t}"));
+        }
+        if &c[..4] == b"data" {
+            return None; // bext comes before the sound
+        }
+        at += 8 + size + (size & 1);
+    }
+    None
+}
+
 /// A recorder's bext Originator: "SoundDev: MixPre-3 II TE09211234" →
 /// Sound Devices, MixPre-3-II, serial TE09211234. Without a maker prefix,
 /// the whole text is the model.
@@ -331,6 +365,19 @@ mod tests {
         let p = std::env::temp_dir().join(format!("betty-meta-{}.wav", std::process::id()));
         std::fs::write(&p, wav).unwrap();
         assert_eq!(camera(&p, None).unwrap().folder(), "MixPre-6-II");
+    }
+
+    #[test]
+    fn recorder_clock() {
+        let mut bext = vec![0u8; 602];
+        bext[320..338].copy_from_slice(b"2026-12-1515:04:52");
+        let mut wav = b"RIFF\0\0\0\0WAVE".to_vec();
+        wav.extend_from_slice(b"bext");
+        wav.extend_from_slice(&(bext.len() as u32).to_le_bytes());
+        wav.extend_from_slice(&bext);
+        let p = std::env::temp_dir().join(format!("betty-meta-clock-{}.wav", std::process::id()));
+        std::fs::write(&p, wav).unwrap();
+        assert_eq!(recorded_at(&p).as_deref(), Some("2026-12-15 15:04:52"));
     }
 
     #[test]

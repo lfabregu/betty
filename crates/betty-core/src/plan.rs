@@ -420,6 +420,19 @@ pub fn groups(scan: &Scan, gap_minutes: u64) -> Vec<Group> {
 /// card is opened. Two bodies of the same model on one card (told apart by
 /// serial number) get `_2`, `_3`…. A RAW, a JPEG or a sidecar without a
 /// camera takes the one of its twin or clip.
+/// Sound files take their time from the recorder's own clock (bext), not
+/// from the file date: a MixPre can date its files in another time zone.
+pub fn recorder_clock(scan: &mut Scan) {
+    use chrono::TimeZone;
+    for f in scan.files.iter_mut().filter(|f| f.kind == MediaKind::Audio) {
+        let Some(at) = betty_meta::recorded_at(&scan.root.join(&f.path)) else { continue };
+        let Ok(naive) = chrono::NaiveDateTime::parse_from_str(&at, "%Y-%m-%d %H:%M:%S") else { continue };
+        if let Some(t) = Local.from_local_datetime(&naive).earliest() {
+            f.modified = u64::try_from(t.timestamp()).ok();
+        }
+    }
+}
+
 pub fn cameras(scan: &Scan) -> Vec<Option<String>> {
     use std::collections::HashMap;
     let sidecar_of: HashMap<usize, usize> =
