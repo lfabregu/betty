@@ -446,8 +446,14 @@ pub fn recorder_clock(scan: &mut Scan) {
 
 pub fn cameras(scan: &Scan) -> Vec<Option<String>> {
     use std::collections::HashMap;
-    let sidecar_of: HashMap<usize, usize> =
-        scan.files.iter().enumerate().filter_map(|(i, f)| Some((f.sidecar_of?, i))).collect();
+    // The clip's metadata file (Sony M01.XML), not its thumbnail or proxy.
+    let sidecar_of: HashMap<usize, usize> = scan
+        .files
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("xml")))
+        .filter_map(|(i, f)| Some((f.sidecar_of?, i)))
+        .collect();
     let n = scan.files.len();
     let found: Vec<Option<betty_meta::Camera>> = {
         let next = std::sync::atomic::AtomicUsize::new(0);
@@ -508,4 +514,31 @@ pub fn cameras(scan: &Scan) -> Vec<Option<String>> {
         }
     }
     names
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A Sony clip has its XML and a thumbnail: the camera comes from the XML.
+    #[test]
+    fn sony_camera_from_the_xml_not_the_thumbnail() {
+        let root = std::env::temp_dir().join(format!("betty-sony-{}", std::process::id()));
+        let clip = root.join("PRIVATE/M4ROOT/CLIP");
+        let thumbs = root.join("PRIVATE/M4ROOT/THMBNL");
+        std::fs::create_dir_all(&clip).unwrap();
+        std::fs::create_dir_all(&thumbs).unwrap();
+        std::fs::write(clip.join("C8433.MP4"), b"").unwrap();
+        std::fs::write(
+            clip.join("C8433M01.XML"),
+            r#"<NonRealTimeMeta><Device manufacturer="Sony" modelName="PXW-Z200" serialNo="2001746"/></NonRealTimeMeta>"#,
+        )
+        .unwrap();
+        std::fs::write(thumbs.join("C8433T01.JPG"), b"\xFF\xD8").unwrap();
+        let scan = betty_detect::scan(&root).unwrap();
+        let cams = cameras(&scan);
+        let i = scan.files.iter().position(|f| f.path.ends_with("C8433.MP4")).unwrap();
+        assert_eq!(cams[i].as_deref(), Some("Sony_PXW-Z200"));
+        let _ = std::fs::remove_dir_all(root);
+    }
 }
