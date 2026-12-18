@@ -25,7 +25,7 @@
   let scan = $state<ScanResult | null>(null);
   let dest = $state('');
   let plan = $state<Plan | null>(null);
-  let kinds = $state({ photo: true, video: true, audio: true });
+  let kinds = $state({ photo: true, video: true, audio: true, sidecars: true });
   const all = $derived(kinds.photo && kinds.video && kinds.audio);
   const setAll = (on: boolean) => (kinds.photo = kinds.video = kinds.audio = on);
   let busy = $state(false);
@@ -173,6 +173,8 @@
       <Toggle bind:checked={kinds.photo} label={t('filter.photo')} disabled={copy.running} />
       <Toggle bind:checked={kinds.video} label={t('filter.video')} disabled={copy.running} />
       <Toggle bind:checked={kinds.audio} label={t('filter.audio')} disabled={copy.running} />
+      <hr />
+      <Toggle bind:checked={kinds.sidecars} label={t('kinds.sidecars')} disabled={copy.running} />
     </section>
 
     {#if plan && dest && scan}

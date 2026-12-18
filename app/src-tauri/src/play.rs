@@ -24,6 +24,18 @@ pub struct Playback {
     next: AtomicU32,
 }
 
+impl Playback {
+    /// Stops every preview (their FFmpeg too) and forgets what was read.
+    pub fn clear(&self) {
+        if let Ok(mut p) = self.previews.lock() {
+            p.clear();
+        }
+        if let Ok(mut i) = self.infos.lock() {
+            i.clear();
+        }
+    }
+}
+
 fn path_of(engine: &Mutex<Engine>, key: &str) -> Result<PathBuf, String> {
     let mut e = engine.lock().map_err(|_| "engine unavailable")?;
     let v = e.run("files.path", json!({ "key": key })).map_err(|e| e.to_string())?;

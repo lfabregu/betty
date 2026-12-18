@@ -58,11 +58,15 @@ pub struct Options {
     pub video: bool,
     #[serde(default = "yes")]
     pub audio: bool,
+    /// Files the camera writes with a clip (Sony XML, thumbnails…), kept
+    /// in a folder of their own next to the rushes.
+    #[serde(default = "yes")]
+    pub sidecars: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { by_camera: true, lang: String::new(), photo: true, video: true, audio: true }
+        Self { by_camera: true, lang: String::new(), photo: true, video: true, audio: true, sidecars: true }
     }
 }
 
@@ -78,6 +82,7 @@ impl Options {
 }
 
 /// Everything routing needs: the card, its cameras, the structure, the options.
+#[derive(Clone, Copy)]
 pub struct Ctx<'a> {
     pub scan: &'a Scan,
     pub cameras: &'a [Option<String>],
@@ -148,6 +153,11 @@ fn place_full(c: &Ctx, i: usize) -> (PathBuf, Route) {
             rel.push(snake(cam));
         }
     }
+    // A camera's extra files go apart, so the rush folder holds only
+    // rushes. XMP stays next to its photo: Lightroom reads it there.
+    if f.kind == MediaKind::Sidecar && !f.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("xmp")) {
+        rel.push(if fr { "annexes" } else { "sidecars" });
+    }
     if let Some(name) = f.path.file_name() {
         rel.push(name);
     }
@@ -181,7 +191,7 @@ pub fn routes(c: &Ctx, a: &PlanArgs) -> Vec<(usize, PathBuf)> {
         .iter()
         .enumerate()
         .filter(|(_, f)| match f.kind {
-            MediaKind::Sidecar => a.sidecars && !f.sidecar_of.is_some_and(|m| excluded(&scan.files[m])),
+            MediaKind::Sidecar => a.sidecars && c.opts.sidecars && !f.sidecar_of.is_some_and(|m| excluded(&scan.files[m])),
             MediaKind::Other => a.other,
             _ => !excluded(f),
         })
@@ -539,6 +549,19 @@ mod tests {
         let cams = cameras(&scan);
         let i = scan.files.iter().position(|f| f.path.ends_with("C8433.MP4")).unwrap();
         assert_eq!(cams[i].as_deref(), Some("Sony_PXW-Z200"));
+
+        // The XML and the thumbnail go apart, in the clip's folder.
+        let s = Structure::new();
+        let opts = Options { lang: "fr".into(), ..Options::default() };
+        let c = Ctx { scan: &scan, cameras: &cams, s: &s, opts: &opts, sorts: false };
+        let xml = scan.files.iter().position(|f| f.path.ends_with("C8433M01.XML")).unwrap();
+        assert_eq!(place(&c, i).0, PathBuf::from("video/sony_pxw_z200/C8433.MP4"));
+        assert_eq!(place(&c, xml).0, PathBuf::from("video/sony_pxw_z200/annexes/C8433M01.XML"));
+        let args: PlanArgs = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(routes(&c, &args).len(), 3);
+        let off = Options { sidecars: false, ..opts.clone() };
+        let c = Ctx { opts: &off, ..c };
+        assert_eq!(routes(&c, &args).len(), 1);
         let _ = std::fs::remove_dir_all(root);
     }
 }

@@ -90,7 +90,7 @@ fn main() {
             let app = ctx.app_handle().clone();
             std::thread::spawn(move || responder.respond(play::serve(&app, &req)));
         })
-        .invoke_handler(tauri::generate_handler![run, copy::copy_start, copy::copy_cancel, thumbs::thumb, play::media_info, play::preview_open, play::preview_read, play::preview_close, play::scrub, play::player_log, uninstall::uninstall, tray::full_betty, tray::quick_offload])
+        .invoke_handler(tauri::generate_handler![run, copy::copy_start, copy::copy_cancel, thumbs::thumb, play::media_info, play::preview_open, play::preview_read, play::preview_close, play::scrub, play::player_log, uninstall::uninstall, tray::full_betty, tray::quick_offload, tray::pending_source])
         .build(tauri::generate_context!())
         .expect("failed to start Betty")
         .run(|app, event| {

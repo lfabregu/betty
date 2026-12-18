@@ -159,11 +159,40 @@ pub fn open_quick(app: &AppHandle) {
 }
 
 pub fn show_main(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
+    open_main(app, None);
+}
+
+/// A source to open once the window has started over.
+static PENDING: Mutex<Option<String>> = Mutex::new(None);
+
+/// Shows the full Betty. Coming back after ⌘Q or closing it is a new
+/// session, as at launch: nothing of the last card or preset is kept
+/// (only the language and my presets). Never while a copy runs.
+pub fn open_main(app: &AppHandle, source: Option<String>) {
+    let Some(w) = app.get_webview_window("main") else { return };
+    let hidden = !w.is_visible().unwrap_or(true);
+    let copying = app.state::<crate::copy::CopyState>().running();
+    if hidden && !copying {
+        if let Ok(mut e) = app.state::<Mutex<Engine>>().lock() {
+            e.reset();
+        }
+        app.state::<crate::play::Playback>().clear();
+        if let Ok(mut p) = PENDING.lock() {
+            *p = source;
+        }
+        let _ = w.eval("location.reload()");
+    } else if let Some(path) = source {
+        let _ = app.emit_to("main", "source-open", path);
     }
+    let _ = w.unminimize();
+    let _ = w.show();
+    let _ = w.set_focus();
+}
+
+/// The source chosen while the window was closed (read once).
+#[tauri::command]
+pub fn pending_source() -> Option<String> {
+    PENDING.lock().ok().and_then(|mut p| p.take())
 }
 
 fn update(tray: &TrayIcon, app: &AppHandle, s: &Seen) {
@@ -203,8 +232,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
                 }
                 _ => {
                     if let Some(path) = id.strip_prefix("drive:") {
-                        show_main(app);
-                        let _ = app.emit_to("main", "source-open", path);
+                        open_main(app, Some(path.to_string()));
                     }
                 }
             }
@@ -232,10 +260,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
 /// From the quick window: open the full Betty, on that source if one is chosen.
 #[tauri::command]
 pub fn full_betty(app: AppHandle, source: Option<String>) {
-    show_main(&app);
-    if let Some(path) = source {
-        let _ = app.emit_to("main", "source-open", path);
-    }
+    open_main(&app, source);
 }
 
 #[tauri::command]

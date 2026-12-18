@@ -56,6 +56,14 @@ impl Engine {
         Self { presets_dir: Some(dir), ..Self::default() }
     }
 
+    /// Starts over, as at launch: no card, no structure, no last copy.
+    /// Only the language and where my presets live are kept.
+    pub fn reset(&mut self) {
+        let lang = std::mem::take(&mut self.options.lang);
+        *self = Self { presets_dir: self.presets_dir.take(), ..Self::default() };
+        self.options.lang = lang;
+    }
+
     /// Language of the interface, as last sent with `options.set`.
     pub fn lang(&self) -> &str {
         &self.options.lang

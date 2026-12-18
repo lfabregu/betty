@@ -217,5 +217,6 @@
   "action.addCamera": "Camera block",
   "camera.tip": "One folder per camera. With folders inside: camera, then moment. Alone next to the moments: moment, then camera.",
   "legend.camera": "Camera",
-  "structure.moveTip": "Drag a folder onto another to move it there."
+  "structure.moveTip": "Drag a folder onto another to move it there.",
+  "kinds.sidecars": "Sidecar files (XML…)"
 }

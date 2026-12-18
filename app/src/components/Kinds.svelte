@@ -30,6 +30,8 @@
   <Toggle disabled={locked} bind:checked={session.kinds.photo} label={`${t('filter.photo')}${session.scan ? ` · ${count('photo')}` : ''}`} />
   <Toggle disabled={locked} bind:checked={session.kinds.video} label={`${t('filter.video')}${session.scan ? ` · ${count('video')}` : ''}`} />
   <Toggle disabled={locked} bind:checked={session.kinds.audio} label={`${t('filter.audio')}${session.scan ? ` · ${count('audio')}` : ''}`} />
+  <hr />
+  <Toggle bind:checked={session.kinds.sidecars} label={t('kinds.sidecars')} />
 </section>
 
 <style>

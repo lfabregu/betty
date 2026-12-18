@@ -19,7 +19,7 @@ export const session = $state({
   /** One sub-folder per camera in each folder. */
   byCamera: true,
   /** Kinds of media to copy. */
-  kinds: { photo: true, video: true, audio: true },
+  kinds: { photo: true, video: true, audio: true, sidecars: true },
 });
 
 /** Sorting options; the base folder names follow the language. */

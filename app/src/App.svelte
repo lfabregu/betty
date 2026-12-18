@@ -9,6 +9,7 @@
   import MomentsView from './components/MomentsView.svelte';
   import CopyView from './components/CopyView.svelte';
   import { listen } from '@tauri-apps/api/event';
+  import { invoke } from '@tauri-apps/api/core';
   import { session, refresh, undo, redo, loadStructure, setOptions, openSource } from './lib/session.svelte';
   import { copy, startCopy } from './lib/copy.svelte';
   import { t, i18n } from './lib/i18n.svelte';
@@ -17,6 +18,12 @@
 
   checkForUpdate();
   loadStructure();
+
+  // A drive picked in the menu bar icon's menu (or in the quick window)
+  // while Betty was closed: the window started over, then opens it.
+  invoke<string | null>('pending_source').then((p) => {
+    if (p) openSource(p);
+  });
 
   // A drive picked in the menu bar icon's menu.
   listen<string>('source-open', (e) => {
@@ -38,7 +45,7 @@
 
   $effect(() => {
     void session.byCamera;
-    void session.kinds.photo, session.kinds.video, session.kinds.audio;
+    void session.kinds.photo, session.kinds.video, session.kinds.audio, session.kinds.sidecars;
     setOptions(i18n.lang);
   });
 

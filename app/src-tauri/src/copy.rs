@@ -13,6 +13,12 @@ pub struct CopyState {
     running: Arc<AtomicBool>,
 }
 
+impl CopyState {
+    pub fn running(&self) -> bool {
+        self.running.load(Ordering::SeqCst)
+    }
+}
+
 #[tauri::command]
 pub fn copy_start(app: AppHandle, window: tauri::Window, copy: State<'_, CopyState>, args: Value) -> Result<Value, String> {
     let label = window.label().to_string();

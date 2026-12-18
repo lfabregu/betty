@@ -217,5 +217,6 @@
   "action.addCamera": "Bloc Caméra",
   "camera.tip": "Un dossier par caméra. Avec des dossiers dedans : caméra puis moment. Seul à côté des moments : moment puis caméra.",
   "legend.camera": "Caméra",
-  "structure.moveTip": "Glisse un dossier sur un autre pour l'y placer."
+  "structure.moveTip": "Glisse un dossier sur un autre pour l'y placer.",
+  "kinds.sidecars": "Fichiers annexes (XML…)"
 }
