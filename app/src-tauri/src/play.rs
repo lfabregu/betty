@@ -30,6 +30,15 @@ fn path_of(engine: &Mutex<Engine>, key: &str) -> Result<PathBuf, String> {
     serde_json::from_value(v).map_err(|e| e.to_string())
 }
 
+/// Same, from an async command: the engine may be busy with a slow card,
+/// so the wait happens on a blocking thread.
+pub async fn path_async(app: &AppHandle, key: &str) -> Result<PathBuf, String> {
+    let (app, key) = (app.clone(), key.to_string());
+    tauri::async_runtime::spawn_blocking(move || path_of(app.state::<Mutex<Engine>>().inner(), &key))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 async fn info_of(pb: &Playback, src: &Path) -> Result<Info, String> {
     if let Some(i) = pb.infos.lock().map_err(|_| "busy")?.get(src) {
         return Ok(i.clone());
@@ -45,8 +54,8 @@ async fn info_of(pb: &Playback, src: &Path) -> Result<Info, String> {
 
 /// What the viewer needs to play a rush.
 #[tauri::command]
-pub async fn media_info(engine: State<'_, Mutex<Engine>>, pb: State<'_, Playback>, key: String) -> Result<Value, String> {
-    let src = path_of(&engine, &key)?;
+pub async fn media_info(app: AppHandle, pb: State<'_, Playback>, key: String) -> Result<Value, String> {
+    let src = path_async(&app, &key).await?;
     let i = info_of(&pb, &src).await?;
     Ok(json!({
         "duration": i.duration,
@@ -57,8 +66,8 @@ pub async fn media_info(engine: State<'_, Mutex<Engine>>, pb: State<'_, Playback
 }
 
 #[tauri::command]
-pub async fn preview_open(engine: State<'_, Mutex<Engine>>, pb: State<'_, Playback>, key: String, start: f64) -> Result<Value, String> {
-    let src = path_of(&engine, &key)?;
+pub async fn preview_open(app: AppHandle, pb: State<'_, Playback>, key: String, start: f64) -> Result<Value, String> {
+    let src = path_async(&app, &key).await?;
     let info = info_of(&pb, &src).await?;
     let p = tauri::async_runtime::spawn_blocking(move || Preview::open(&src, &info, start))
         .await
@@ -102,9 +111,9 @@ pub fn player_log(app: AppHandle, msg: String) {
 
 /// Frame strip for hover scrubbing, kept in the thumbnail cache.
 #[tauri::command]
-pub async fn scrub(app: AppHandle, engine: State<'_, Mutex<Engine>>, pb: State<'_, Playback>, key: String) -> Result<String, String> {
+pub async fn scrub(app: AppHandle, pb: State<'_, Playback>, key: String) -> Result<String, String> {
     use std::hash::{Hash, Hasher};
-    let src = path_of(&engine, &key)?;
+    let src = path_async(&app, &key).await?;
     let meta = std::fs::metadata(&src).map_err(|e| e.to_string())?;
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (&src, meta.len(), meta.modified().ok(), "strip").hash(&mut h);

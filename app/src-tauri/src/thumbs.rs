@@ -1,19 +1,11 @@
 // Thumbnails, made outside the engine lock so browsing stays smooth.
 
 use base64::Engine as _;
-use betty_core::Engine;
-use serde_json::json;
-use std::path::PathBuf;
-use std::sync::Mutex;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager};
 
 #[tauri::command]
-pub async fn thumb(app: AppHandle, engine: State<'_, Mutex<Engine>>, key: String, size: u16) -> Result<String, String> {
-    let src: PathBuf = {
-        let mut e = engine.lock().map_err(|_| "engine unavailable")?;
-        let v = e.run("files.path", json!({ "key": key })).map_err(|e| e.to_string())?;
-        serde_json::from_value(v).map_err(|e| e.to_string())?
-    };
+pub async fn thumb(app: AppHandle, key: String, size: u16) -> Result<String, String> {
+    let src = crate::play::path_async(&app, &key).await?;
     let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("thumbs");
     let size = size.clamp(64, 2048);
     let t = tauri::async_runtime::spawn_blocking(move || betty_thumbs::cached(&src, size, &cache))
