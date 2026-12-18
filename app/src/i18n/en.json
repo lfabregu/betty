@@ -166,7 +166,6 @@
   "preset.exported": "Preset exported.",
   "preset.bad": "This file is not a Betty preset.",
   "action.done": "Done",
-  "option.byCamera": "Sub-folder per camera",
   "meta.camera": "Camera",
   "project.placeholder": "Optional · time-stamped at copy",
   "copy.resume": "Resume copy",
@@ -212,5 +211,11 @@
   "browser.pickFolder": "Select the whole folder",
   "list.name": "Name",
   "list.type": "Type",
-  "moments.rename": "Double-click to rename"
+  "moments.rename": "Double-click to rename",
+  "rule.camera": "Camera",
+  "rule.long.camera": "One folder per camera",
+  "action.addCamera": "Camera block",
+  "camera.tip": "One folder per camera. With folders inside: camera, then moment. Alone next to the moments: moment, then camera.",
+  "legend.camera": "Camera",
+  "structure.moveTip": "Drag a folder onto another to move it there."
 }

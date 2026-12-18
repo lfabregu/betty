@@ -5,7 +5,7 @@ use crate::{CommandError, Engine};
 use betty_copy::{Item, Job};
 use betty_detect::{Scan, ScannedFile};
 use betty_media::{photo_format, MediaKind};
-use betty_structure::{clean_name, route_in, snake, FileFacts, FolderId, Rule, Structure};
+use betty_structure::{clean_name, route_full, snake, FileFacts, FolderId, Route, Rule, Structure};
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -122,21 +122,28 @@ fn base_name(segment: &str, fr: bool) -> &str {
 
 /// Where a file goes, and the deepest structure folder it lands in.
 pub fn place(c: &Ctx, i: usize) -> (PathBuf, Option<FolderId>) {
+    let (rel, r) = place_full(c, i);
+    (rel, r.folder)
+}
+
+fn place_full(c: &Ctx, i: usize) -> (PathBuf, Route) {
     let f = &c.scan.files[i];
     let owner = match f.kind {
         MediaKind::Sidecar => f.sidecar_of.unwrap_or(i),
         _ => i,
     };
     let facts = facts(c, owner);
-    let (segments, folder) = route_in(c.s, &facts);
+    let r = route_full(c.s, &facts);
     let fr = c.opts.lang == "fr";
     // Folders are written in snake_case; the file keeps its own name.
-    let mut rel: PathBuf = if folder.is_none() {
-        segments.iter().map(|x| snake(base_name(x, fr))).collect()
+    let mut rel: PathBuf = if r.folder.is_none() {
+        r.path.iter().map(|x| snake(base_name(x, fr))).collect()
     } else {
-        segments.iter().map(|x| snake(x)).collect()
+        r.path.iter().map(|x| snake(x)).collect()
     };
-    if c.opts.by_camera {
+    // With no structure, files are sorted by type then camera. A structure
+    // places cameras with its own "Camera" block.
+    if c.opts.by_camera && c.s.folders.is_empty() {
         if let Some(cam) = &facts.camera {
             rel.push(snake(cam));
         }
@@ -144,7 +151,7 @@ pub fn place(c: &Ctx, i: usize) -> (PathBuf, Option<FolderId>) {
     if let Some(name) = f.path.file_name() {
         rel.push(name);
     }
-    (rel, folder)
+    (rel, r)
 }
 
 /// When the structure sorts by type or field, only files that have a
@@ -154,9 +161,10 @@ pub fn placed(c: &Ctx, folder: Option<FolderId>) -> bool {
     !c.sorts || folder.is_some()
 }
 
-/// The structure decides what is copied (it has type or field folders).
+/// The structure decides what is copied (it has type or filter folders).
+/// A camera block only sorts: files without a camera are still copied.
 pub fn sorts(s: &Structure) -> bool {
-    s.folders.iter().any(|f| matches!(f.rule, Rule::Match(_) | Rule::SplitBy(_)))
+    s.folders.iter().any(|f| matches!(f.rule, Rule::Match(_)))
 }
 
 /// The Photo / Video / Audio switches apply only without a sorting
@@ -194,10 +202,12 @@ pub fn counts(c: &Ctx) -> BTreeMap<FolderId, usize> {
         if !is_media(f) || !wants(c, f.kind) || s.excluded.contains(&key(f)) {
             continue;
         }
-        if let (_, Some(folder)) = place(c, i) {
-            for a in s.ancestors(folder) {
-                *out.entry(a).or_insert(0) += 1;
-            }
+        let (_, r) = place_full(c, i);
+        if c.sorts && r.folder.is_none() {
+            continue;
+        }
+        for a in r.folder.map(|x| s.ancestors(x)).unwrap_or_default().into_iter().chain(r.tails) {
+            *out.entry(a).or_insert(0) += 1;
         }
     }
     out

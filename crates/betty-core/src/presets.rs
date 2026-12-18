@@ -3,7 +3,7 @@
 //! what was there before.
 
 use betty_media::{MediaKind, PhotoFormat};
-use betty_structure::{Filter, Rule, Structure};
+use betty_structure::{Field, Filter, Rule, Structure};
 
 pub struct Preset {
     pub id: &'static str,
@@ -16,6 +16,8 @@ pub const PRESETS: &[Preset] = &[
     Preset { id: "party", en: "Party", fr: "Soirée" },
     Preset { id: "live", en: "Live show", fr: "Captation" },
 ];
+
+const CAMERA: Rule = Rule::SplitBy { by: Field::Camera };
 
 fn kind(k: MediaKind) -> Rule {
     Rule::Match(Filter::Kind { kind: k })
@@ -35,10 +37,12 @@ pub fn build(id: &str, fr: bool) -> Option<Structure> {
                 n("Cocktail", "Cocktail"),
                 n("Party", "Soirée"),
             ];
+            // Moment, then camera: Video/Ceremony/<camera>.
             for parent in [photo, video] {
                 for m in moments {
                     s.add(m, Some(parent), Rule::Manual).ok()?;
                 }
+                s.add(n("Camera", "Caméra"), Some(parent), CAMERA).ok()?;
             }
             s.add("Audio", None, kind(MediaKind::Audio)).ok()?;
         }
@@ -47,8 +51,13 @@ pub fn build(id: &str, fr: bool) -> Option<Structure> {
             s.add("JPEG", Some(photo), Rule::Match(Filter::PhotoFormat { format: PhotoFormat::Jpeg })).ok()?;
             s.add(n("Slow shutter", "Slow shutter"), Some(photo), Rule::Manual).ok()?;
             s.add(n("Slow motion", "Ralenti"), Some(video), Rule::Match(Filter::FrameRate { min: Some(50.0), max: None })).ok()?;
+            for parent in [photo, video] {
+                s.add(n("Camera", "Caméra"), Some(parent), CAMERA).ok()?;
+            }
         }
         "live" => {
+            // Camera, then moment: Video/<camera>/Garden.
+            let cam = s.add(n("Camera", "Caméra"), Some(video), CAMERA).ok()?;
             for m in [
                 n("Garden", "Jardin"),
                 n("Court", "Cour"),
@@ -58,7 +67,7 @@ pub fn build(id: &str, fr: bool) -> Option<Structure> {
                 "Dolly",
                 "Keyshot",
             ] {
-                s.add(m, Some(video), Rule::Manual).ok()?;
+                s.add(m, Some(cam), Rule::Manual).ok()?;
             }
             s.add("Audio", None, kind(MediaKind::Audio)).ok()?;
         }

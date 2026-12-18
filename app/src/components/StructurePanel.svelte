@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Toggle from './Toggle.svelte';
   import { run, type Folder, type Rule } from '../lib/engine';
   import { session, apply, clear, assign, loadStructure, openDerush, closeDerush } from '../lib/session.svelte';
   import { t, i18n, type Key } from '../lib/i18n.svelte';
@@ -126,6 +125,7 @@
     { id: 'audio', rule: { type: 'match', by: 'kind', kind: 'audio' } },
     { id: 'raw', rule: { type: 'match', by: 'photoFormat', format: 'raw' } },
     { id: 'jpeg', rule: { type: 'match', by: 'photoFormat', format: 'jpeg' } },
+    { id: 'camera', rule: { type: 'splitBy', by: 'camera' } },
     { id: 'fixed', rule: { type: 'fixed' } },
   ];
   // Compare rules by content: key order differs between engine and interface.
@@ -134,7 +134,27 @@
     return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]);
   };
   const ruleId = (r: Rule) => RULES.find((x) => same(x.rule, r))?.id ?? (r.type === 'match' ? 'auto' : r.type);
-  const chip = (r: Rule) => (r.type === 'manual' ? 'manual' : r.type === 'fixed' ? 'fixed' : 'auto');
+  const chip = (r: Rule) => (r.type === 'splitBy' ? 'camera' : r.type === 'manual' ? 'manual' : r.type === 'fixed' ? 'fixed' : 'auto');
+
+  // One folder per camera, inside the selected folder.
+  const addCamera = () => apply({ op: 'add', name: t('rule.camera'), parent: current, rule: { type: 'splitBy', by: 'camera' } });
+
+  // Folders move by drag and drop (onto another folder, or the empty area
+  // for the top level). Thumbnails dropped on a Moment folder go in it.
+  let dragging = $state<number | null>(null);
+  const canMove = (to: number | null) =>
+    dragging !== null && dragging !== to && (to === null || !under(to, dragging));
+  const under = (id: number, root: number): boolean => {
+    for (let f = folders.find((x) => x.id === id); f; f = folders.find((x) => x.id === f!.parent)) if (f.id === root) return true;
+    return false;
+  };
+  async function moveTo(to: number | null) {
+    const id = dragging;
+    dragging = null;
+    dropOn = null;
+    if (id === null || !canMove(to) || folders.find((f) => f.id === id)?.parent === to) return;
+    await apply({ op: 'move', id, parent: to });
+  }
 
   async function add(e: SubmitEvent) {
     e.preventDefault();
@@ -160,6 +180,8 @@
 
   function drop(e: DragEvent, f: Folder) {
     e.preventDefault();
+    e.stopPropagation();
+    if (dragging !== null) return void moveTo(f.id);
     dropOn = null;
     if (f.rule.type === 'manual' && session.selected.size) assign(session.selected, f.name);
   }
@@ -180,7 +202,6 @@
   {#if !addTo}
     <button class="link" onclick={pickDerush}>{t('derush.add')}</button>
   {/if}
-  <Toggle bind:checked={session.byCamera} label={t('option.byCamera')} />
   <div class="row">
     <label class="grow">
       <span class="label">{t('preset')}</span>
@@ -216,6 +237,8 @@
   tabindex="-1"
   onclick={(e) => e.target === e.currentTarget && (current = null)}
   onkeydown={(e) => e.key === 'Escape' && (current = null)}
+  ondragover={(e) => dragging !== null && e.preventDefault()}
+  ondrop={(e) => { if (dragging !== null) { e.preventDefault(); moveTo(null); } }}
 >
   <div class="head">
     <h2 class="label">{t('structure')}</h2>
@@ -235,15 +258,22 @@
       onclick={() => (current = current === f.id ? null : f.id)}
       onkeydown={(e) => e.key === 'Enter' && (editing = f.id)}
       ondblclick={() => (editing = f.id)}
+      draggable={editing !== f.id}
+      ondragstart={(e) => { dragging = f.id; e.dataTransfer?.setData('text/plain', ''); }}
+      ondragend={() => { dragging = null; dropOn = null; }}
       ondragover={(e) => {
-        if (f.rule.type !== 'manual') return;
+        if (dragging !== null ? !canMove(f.id) : f.rule.type !== 'manual') return;
         e.preventDefault();
         dropOn = f.id;
       }}
       ondragleave={() => dropOn === f.id && (dropOn = null)}
       ondrop={(e) => drop(e, f)}
     >
-      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M1.5 3.5a1 1 0 011-1h3l1.5 1.5h4.5a1 1 0 011 1v5.5a1 1 0 01-1 1h-9a1 1 0 01-1-1z"/></svg>
+      {#if f.rule.type === 'splitBy'}
+        <svg class="cam" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.5" y="4" width="8" height="6.5" rx="1.2"/><path d="M9.5 6.5l3-1.7v5.4l-3-1.7"/></svg>
+      {:else}
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M1.5 3.5a1 1 0 011-1h3l1.5 1.5h4.5a1 1 0 011 1v5.5a1 1 0 01-1 1h-9a1 1 0 01-1-1z"/></svg>
+      {/if}
       {#if editing === f.id}
         <!-- svelte-ignore a11y_autofocus -->
         <input
@@ -289,14 +319,22 @@
     />
     <button class="btn" aria-label={t('action.addFolder')} title={t('action.addFolder')}>+</button>
   </form>
+  <button class="camBtn" type="button" title={t('camera.tip')} onclick={addCamera}>
+    <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.5" y="4" width="8" height="6.5" rx="1.2"/><path d="M9.5 6.5l3-1.7v5.4l-3-1.7"/></svg>
+    + {t('action.addCamera')}{#if selectedFolder}<span class="in">&nbsp;· {selectedFolder.name}</span>{/if}
+  </button>
   {#if folders.some((f) => f.rule.type === 'manual')}
     <p class="tip">{t('structure.dragTip')}</p>
+  {/if}
+  {#if folders.length > 1}
+    <p class="tip">{t('structure.moveTip')}</p>
   {/if}
 </div>
 
 <div class="legend">
   <span><i class="auto"></i>{t('legend.auto')}</span>
   <span><i class="manual"></i>{t('legend.manual')}</span>
+  <span><i class="camera"></i>{t('legend.camera')}</span>
   <span><i class="fixed"></i>{t('legend.fixed')}</span>
 </div>
 
@@ -319,7 +357,7 @@
   }
   .node {
     display: flex; align-items: center; gap: 7px; padding: 5px 6px; border-radius: 7px;
-    color: var(--text); cursor: default; outline: none;
+    color: var(--text); cursor: default; outline: none; user-select: none; -webkit-user-select: none;
   }
   .node:hover { background: #2a2a2a; }
   .node.current { background: var(--accent-soft); }
@@ -332,6 +370,14 @@
   .chip.auto { background: var(--rule-auto); color: #b9cdf5; }
   .chip.manual { background: var(--rule-manual); color: #dccbf0; }
   .chip.fixed { background: #333; color: #b3b3b3; }
+  .chip.camera { background: #1f4a45; color: #a6e3d8; }
+  .node svg.cam { color: #6fc7b8; }
+  .camBtn {
+    display: flex; align-items: center; gap: 6px; margin: 8px 4px 0; padding: 5px 8px; align-self: flex-start;
+    background: none; border: 1px dashed var(--line-strong); border-radius: 7px; color: var(--text-muted); font-size: 11px;
+  }
+  .camBtn:hover { color: #a6e3d8; border-color: #6fc7b8; }
+  .camBtn .in { color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px; }
   .count { width: 30px; text-align: right; font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
   .del { border: none; background: none; color: var(--text-muted); width: 16px; padding: 0; opacity: 0; }
   .node:hover .del { opacity: 1; }
@@ -348,6 +394,7 @@
   .legend .auto { background: #4a6aa8; }
   .legend .manual { background: #8a6aad; }
   .legend .fixed { background: #555; }
+  .legend .camera { background: #3f9486; }
   .addto {
     display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px;
     border-radius: var(--radius); background: var(--accent-soft); color: var(--accent-text); font-size: 12px;

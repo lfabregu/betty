@@ -9,7 +9,7 @@ mod history;
 mod route;
 
 pub use history::{Editor, Op};
-pub use route::{route, route_in, FileFacts, Orientation};
+pub use route::{route, route_full, route_in, FileFacts, Orientation, Route};
 
 use betty_media::{MediaKind, PhotoFormat};
 use serde::{Deserialize, Serialize};
@@ -28,8 +28,11 @@ pub enum Rule {
     Fixed,
     /// Takes the files that match a filter.
     Match(Filter),
-    /// Makes one sub-folder per value of a field (one per camera…).
-    SplitBy(Field),
+    /// One folder per value of a field (one per camera…). The block itself
+    /// makes no folder of its own name. With sub-folders, the value comes
+    /// first (`Video/<camera>/Ceremony`); without, it is added at the end of
+    /// every path through its parent (`Video/Ceremony/<camera>`).
+    SplitBy { by: Field },
     /// Filled by hand: takes the files put in a moment of the same name
     /// (Ceremony, Party…). `Photo/Ceremony` and `Video/Ceremony` both take
     /// the files of the moment "Ceremony".
@@ -168,10 +171,12 @@ impl Structure {
     /// (Photo/Ceremony, Video/Ceremony…), or one at the top if there is none.
     pub fn add_moment(&mut self, name: &str) -> Result<(), Error> {
         let name = clean_name(name)?;
+        // Moments go under each type folder, and inside a split block
+        // there (Video/<camera>/Ceremony) when it already holds folders.
         let parents: Vec<FolderId> = self
             .children(None)
             .filter(|f| matches!(f.rule, Rule::Match(Filter::Kind { .. })))
-            .map(|f| f.id)
+            .map(|f| self.moment_level(f.id))
             .collect();
         if parents.is_empty() && !self.children(None).any(|f| f.rule == Rule::Manual && f.name.eq_ignore_ascii_case(&name)) {
             self.add(&name, None, Rule::Manual)?;
@@ -182,6 +187,16 @@ impl Structure {
             }
         }
         Ok(())
+    }
+
+    fn moment_level(&self, mut id: FolderId) -> FolderId {
+        while let Some(split) = self
+            .children(Some(id))
+            .find(|f| matches!(f.rule, Rule::SplitBy { .. }) && self.children(Some(f.id)).next().is_some())
+        {
+            id = split.id;
+        }
+        id
     }
 
     fn has_moment(&self, name: &str) -> bool {
@@ -260,7 +275,7 @@ impl Structure {
     pub fn dirs(&self) -> Vec<Vec<&str>> {
         self.folders
             .iter()
-            .filter(|f| !self.ancestors(f.id).iter().skip(1).any(|a| matches!(self.get(*a).map(|x| &x.rule), Some(Rule::SplitBy(_)))))
+            .filter(|f| !self.ancestors(f.id).iter().any(|a| matches!(self.get(*a).map(|x| &x.rule), Some(Rule::SplitBy { .. }))))
             .map(|f| self.path(f.id))
             .collect()
     }

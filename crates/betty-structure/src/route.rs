@@ -73,20 +73,56 @@ pub fn route(s: &Structure, f: &FileFacts) -> Vec<String> {
 /// Like [`route`], plus the deepest folder of the structure the file
 /// lands in (`None` when it falls back to the base type folder).
 pub fn route_in(s: &Structure, f: &FileFacts) -> (Vec<String>, Option<FolderId>) {
-    let mut path = Vec::new();
+    let r = route_full(s, f);
+    (r.path, r.folder)
+}
+
+/// A file's route, with the split blocks without sub-folders that added
+/// their value at the end of it.
+#[derive(Debug, Default)]
+pub struct Route {
+    pub path: Vec<String>,
+    pub folder: Option<FolderId>,
+    pub tails: Vec<FolderId>,
+}
+
+pub fn route_full(s: &Structure, f: &FileFacts) -> Route {
+    let mut r = Route::default();
+    let mut entered: Vec<Field> = Vec::new();
+    let mut tails: Vec<(Field, String, FolderId)> = Vec::new();
     let mut level: Option<FolderId> = None;
     loop {
         let mut next = None;
+        // Split blocks without sub-folders apply to the whole level,
+        // wherever they sit among their siblings.
+        for child in s.children(level) {
+            if let Rule::SplitBy { by } = child.rule {
+                if s.children(Some(child.id)).next().is_none() && !tails.iter().any(|t| t.0 == by) {
+                    if let Some(v) = field_value(by, f) {
+                        tails.push((by, sanitize(&v), child.id));
+                    }
+                }
+            }
+        }
         for child in s.children(level) {
             let accepted = match &child.rule {
                 Rule::Fixed => None,
                 Rule::Match(filter) => filter.matches(f).then(Vec::new),
                 Rule::Manual => f.moment.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(&child.name)).then(Vec::new),
-                Rule::SplitBy(field) => field_value(*field, f).map(|v| vec![sanitize(&v)]),
+                Rule::SplitBy { by } => match field_value(*by, f) {
+                    Some(v) if s.children(Some(child.id)).next().is_some() => {
+                        entered.push(*by);
+                        Some(vec![sanitize(&v)])
+                    }
+                    _ => None,
+                },
             };
             if let Some(extra) = accepted {
-                path.push(child.name.clone());
-                path.extend(extra);
+                // A split block makes only its values' folders.
+                if !matches!(child.rule, Rule::SplitBy { .. }) {
+                    r.path.push(child.name.clone());
+                }
+                r.path.extend(extra);
                 next = Some(child.id);
                 break;
             }
@@ -96,10 +132,17 @@ pub fn route_in(s: &Structure, f: &FileFacts) -> (Vec<String>, Option<FolderId>)
             None => break,
         }
     }
-    if path.is_empty() {
-        path.push(base_folder(f).to_string());
+    if r.path.is_empty() {
+        r.path.push(base_folder(f).to_string());
     }
-    (path, level)
+    for (by, v, id) in tails {
+        if !entered.contains(&by) {
+            r.path.push(v);
+            r.tails.push(id);
+        }
+    }
+    r.folder = level;
+    r
 }
 
 fn sanitize(v: &str) -> String {
@@ -130,12 +173,12 @@ mod tests {
     fn rules_nest_and_fall_back() {
         let mut s = Structure::new();
         let v = s.add("Video", None, Rule::Match(Filter::Kind { kind: MediaKind::Video })).unwrap();
-        let cam = s.add("Cameras", Some(v), Rule::SplitBy(Field::Camera)).unwrap();
+        let cam = s.add("Camera", Some(v), Rule::SplitBy { by: Field::Camera }).unwrap();
         s.add("Slow", Some(cam), Rule::Match(Filter::FrameRate { min: Some(50.0), max: None })).unwrap();
         s.add("Export", None, Rule::Fixed).unwrap();
 
-        assert_eq!(route(&s, &video(100.0, "S1 II")), vec!["Video", "Cameras", "S1 II", "Slow"]);
-        assert_eq!(route(&s, &video(25.0, "S1 II")), vec!["Video", "Cameras", "S1 II"]);
+        assert_eq!(route(&s, &video(100.0, "S1 II")), vec!["Video", "S1 II", "Slow"]);
+        assert_eq!(route(&s, &video(25.0, "S1 II")), vec!["Video", "S1 II"]);
         let photo = FileFacts { kind: Some(MediaKind::Photo), ..Default::default() };
         assert_eq!(route(&s, &photo), vec!["Photo"]);
     }
@@ -153,6 +196,39 @@ mod tests {
         assert_eq!(route(&s, &f), vec!["Video", "Ceremony"]);
         let photo = FileFacts { kind: Some(MediaKind::Photo), moment: Some("Ceremony".into()), ..Default::default() };
         assert_eq!(route(&s, &photo), vec!["Photo", "Ceremony"]);
+    }
+
+    #[test]
+    fn camera_block_first_or_last() {
+        // Live show: Video/<camera>/<moment>.
+        let mut s = Structure::new();
+        let v = s.add("Video", None, Rule::Match(Filter::Kind { kind: MediaKind::Video })).unwrap();
+        let cam = s.add("Camera", Some(v), Rule::SplitBy { by: Field::Camera }).unwrap();
+        s.add("Garden", Some(cam), Rule::Manual).unwrap();
+        let mut f = video(25.0, "S1 II");
+        f.moment = Some("Garden".into());
+        assert_eq!(route(&s, &f), vec!["Video", "S1 II", "Garden"]);
+        s.add_moment("Court").unwrap();
+        assert!(s.children(Some(cam)).any(|x| x.name == "Court"));
+
+        // Wedding: Video/<moment>/<camera>, the block placed after the moments.
+        let mut s = Structure::new();
+        let v = s.add("Video", None, Rule::Match(Filter::Kind { kind: MediaKind::Video })).unwrap();
+        s.add("Ceremony", Some(v), Rule::Manual).unwrap();
+        let tail = s.add("Camera", Some(v), Rule::SplitBy { by: Field::Camera }).unwrap();
+        f.moment = Some("Ceremony".into());
+        let r = route_full(&s, &f);
+        assert_eq!(r.path, vec!["Video", "Ceremony", "S1 II"]);
+        assert_eq!(r.tails, vec![tail]);
+        f.moment = None;
+        assert_eq!(route(&s, &f), vec!["Video", "S1 II"]);
+        // No camera in the metadata: no camera folder.
+        f.camera = None;
+        assert_eq!(route(&s, &f), vec!["Video"]);
+        assert!(s.dirs().iter().all(|d| !d.contains(&"Camera")));
+        let json = serde_json::to_string(&Rule::SplitBy { by: Field::Camera }).unwrap();
+        assert_eq!(json, r#"{"type":"splitBy","by":"camera"}"#);
+        assert_eq!(serde_json::from_str::<Rule>(&json).unwrap(), Rule::SplitBy { by: Field::Camera });
     }
 
     #[test]

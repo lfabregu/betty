@@ -166,7 +166,6 @@
   "preset.exported": "Preset exporté.",
   "preset.bad": "Ce fichier n'est pas un preset Betty.",
   "action.done": "Terminé",
-  "option.byCamera": "Sous-dossier par caméra",
   "meta.camera": "Caméra",
   "project.placeholder": "Optionnel · horodaté à la copie",
   "copy.resume": "Reprendre la copie",
@@ -212,5 +211,11 @@
   "browser.pickFolder": "Sélectionner tout le dossier",
   "list.name": "Nom",
   "list.type": "Type",
-  "moments.rename": "Double-clic pour renommer"
+  "moments.rename": "Double-clic pour renommer",
+  "rule.camera": "Caméra",
+  "rule.long.camera": "Un dossier par caméra",
+  "action.addCamera": "Bloc Caméra",
+  "camera.tip": "Un dossier par caméra. Avec des dossiers dedans : caméra puis moment. Seul à côté des moments : moment puis caméra.",
+  "legend.camera": "Caméra",
+  "structure.moveTip": "Glisse un dossier sur un autre pour l'y placer."
 }
