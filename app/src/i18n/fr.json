@@ -211,5 +211,6 @@
   "browser.list": "Liste",
   "browser.pickFolder": "Sélectionner tout le dossier",
   "list.name": "Nom",
-  "list.type": "Type"
+  "list.type": "Type",
+  "moments.rename": "Double-clic pour renommer"
 }

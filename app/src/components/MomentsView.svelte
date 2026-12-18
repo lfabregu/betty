@@ -3,7 +3,8 @@
   import Tile from './Tile.svelte';
   import SelectionBar from './SelectionBar.svelte';
   import { run, type Group } from '../lib/engine';
-  import { session, select, tiles, addMoment, assign, clearOnEmpty } from '../lib/session.svelte';
+  import Viewer from './Viewer.svelte';
+  import { session, select, tiles, addMoment, assign, apply, clearOnEmpty } from '../lib/session.svelte';
   import { t } from '../lib/i18n.svelte';
   import { clock, day } from '../lib/time';
 
@@ -62,8 +63,17 @@
     return session.model.moments.map((m) => ({ m, ...(by.get(m) ?? { a: 0, b: 0, n: 0 }) }));
   });
   const unassigned = $derived(tiles(session.files).filter((f) => !f.moment).length);
+  // Several days on the card: one tick per day, at local midnight.
+  const days = $derived(!!span && span.b - span.a > 30 * 3600);
   const ticks = $derived.by(() => {
     if (!span) return [];
+    if (days) {
+      const out = [];
+      const d = new Date(span.a * 1000);
+      d.setHours(24, 0, 0, 0);
+      for (let s = d.getTime() / 1000; s <= span.b; s += 86400) out.push(s);
+      return out;
+    }
     const hour = 3600;
     const step = span.b - span.a > 8 * hour ? 2 * hour : span.b - span.a > 2 * hour ? hour : 15 * 60;
     const out = [];
@@ -101,6 +111,14 @@
     newMoment = '';
   }
 
+  // Double-click a moment's name to rename it (its folders and its files).
+  let renaming = $state<string | null>(null);
+  async function rename(from: string, to: string) {
+    renaming = null;
+    to = to.trim();
+    if (to && to !== from) await apply({ op: 'renameMoment', from, to });
+  }
+
   function onkeydown(e: KeyboardEvent) {
     if (e.key === 'Escape' && !(e.target as HTMLElement).closest('input, textarea')) session.selected = new Set();
   }
@@ -128,7 +146,7 @@
           {#each blocks.slice(1) as b}<span class="cut" style:left="{pct(b.start)}%"></span>{/each}
         </div>
         <div class="ticks">
-          {#each ticks as s}<span style:left="{pct(s)}%">{clock(s)}</span>{/each}
+          {#each ticks as s}<span style:left="{pct(s)}%">{days ? day(s) : clock(s)}</span>{/each}
         </div>
       </section>
 
@@ -151,7 +169,7 @@
           <section class="group">
             <button class="ghead" onclick={() => pickBlock(b)} title={t('moments.selectBlock')}>
               <span class="gdot" style:background={m ? color(m) : '#555'}></span>
-              <h3>{m ?? t('moments.unassigned')}</h3>
+              <h3 title={m ? t('moments.rename') : undefined} ondblclick={(e) => { if (m) { e.stopPropagation(); renaming = m; } }}>{m ?? t('moments.unassigned')}</h3>
               <span class="muted">{clock(b.start)} – {clock(b.end)} · {t('summary.items', { n: b.tiles.length })}</span>
             </button>
             <div class="strip">
@@ -169,6 +187,7 @@
   </main>
 
   <aside class="panel right">
+    {#if session.focus}<div class="viewer"><Viewer compact /></div>{/if}
     <h2 class="label">{t('nav.moments')}</h2>
     <div class="list">
       {#each bands as b}
@@ -182,7 +201,21 @@
           }}
         >
           <span class="gdot" style:background={color(b.m)}></span>
-          <span class="mname">{b.m}</span>
+          {#if renaming === b.m}
+            <!-- svelte-ignore a11y_autofocus -->
+            <input
+              class="rename"
+              autofocus
+              value={b.m}
+              onblur={(e) => rename(b.m, e.currentTarget.value)}
+              onkeydown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur();
+                if (e.key === 'Escape') renaming = null;
+              }}
+            />
+          {:else}
+            <span class="mname" role="button" tabindex="-1" title={t('moments.rename')} ondblclick={() => (renaming = b.m)} onkeydown={(e) => e.key === 'Enter' && (renaming = b.m)}>{b.m}</span>
+          {/if}
           <span class="muted">{b.n}</span>
         </div>
       {/each}
@@ -198,6 +231,8 @@
 </div>
 
 <style>
+  .viewer { margin: -4px -4px 8px; }
+  .rename { flex: 1; min-width: 0; background: var(--raised-2); border: 1px solid var(--accent); border-radius: 5px; padding: 1px 5px; color: var(--text-strong); font: inherit; }
   .layout { flex: 1; min-height: 0; display: flex; gap: var(--gap); padding: 0 var(--gap) var(--gap); }
   .center { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
   .right { width: 260px; flex-shrink: 0; padding: 14px; display: flex; flex-direction: column; gap: 10px; overflow: auto; }

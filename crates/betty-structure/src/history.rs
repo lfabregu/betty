@@ -13,6 +13,8 @@ const MAX_HISTORY: usize = 500;
 pub enum Op {
     Add { name: String, parent: Option<FolderId>, rule: Rule },
     Rename { id: FolderId, name: String },
+    /// Rename a moment everywhere (its folders and its files).
+    RenameMoment { from: String, to: String },
     SetRule { id: FolderId, rule: Rule },
     Remove { id: FolderId },
     Move { id: FolderId, parent: Option<FolderId> },
@@ -58,6 +60,7 @@ impl Editor {
         let created = match op {
             Op::Add { name, parent, rule } => Some(next.add(&name, parent, rule)?),
             Op::Rename { id, name } => next.rename(id, &name).map(|_| None)?,
+            Op::RenameMoment { from, to } => next.rename_moment(&from, &to).map(|_| None)?,
             Op::SetRule { id, rule } => next.set_rule(id, rule).map(|_| None)?,
             Op::Remove { id } => next.remove(id).map(|_| None)?,
             Op::Move { id, parent } => next.move_to(id, parent).map(|_| None)?,
@@ -161,6 +164,11 @@ mod tests {
         e.apply(Op::Rename { id: ids[0], name: "Church".into() }).unwrap();
         assert_eq!(e.structure().moments["A.MOV"], "Ceremony");
         e.apply(Op::Rename { id: ids[1], name: "Church".into() }).unwrap();
+        assert_eq!(e.structure().moments["A.MOV"], "Church");
+        e.apply(Op::RenameMoment { from: "Church".into(), to: "Mairie".into() }).unwrap();
+        assert_eq!(e.structure().moments["A.MOV"], "Mairie");
+        assert!(e.structure().folders.iter().filter(|f| f.rule == Rule::Manual).all(|f| f.name == "Mairie"));
+        e.undo();
         assert_eq!(e.structure().moments["A.MOV"], "Church");
         e.apply(Op::Clear).unwrap();
         assert!(e.structure().moments.is_empty());

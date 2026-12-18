@@ -87,6 +87,8 @@ pub enum Error {
     Cycle,
     #[error("folder name is empty or invalid")]
     BadName,
+    #[error("no moment with that name")]
+    NoMoment,
 }
 
 impl Structure {
@@ -132,6 +134,21 @@ impl Structure {
             for m in self.moments.values_mut().filter(|m| **m == old) {
                 *m = name.clone();
             }
+        }
+        Ok(())
+    }
+
+    /// Renames a moment: all its folders and every file in it.
+    pub fn rename_moment(&mut self, from: &str, to: &str) -> Result<(), Error> {
+        let to = clean_name(to)?;
+        if !self.has_moment(from) {
+            return Err(Error::NoMoment);
+        }
+        for f in self.folders.iter_mut().filter(|f| f.rule == Rule::Manual && f.name.eq_ignore_ascii_case(from)) {
+            f.name = to.clone();
+        }
+        for m in self.moments.values_mut().filter(|m| m.eq_ignore_ascii_case(from)) {
+            *m = to.clone();
         }
         Ok(())
     }

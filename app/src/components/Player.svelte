@@ -180,7 +180,7 @@
 </div>
 
 <style>
-  .player { position: relative; width: 100%; height: 100%; display: grid; place-items: center; background: #0e0e0e; }
+  .player { container-type: inline-size; position: relative; width: 100%; height: 100%; display: grid; place-items: center; background: #0e0e0e; }
   video { width: 100%; height: 100%; object-fit: contain; display: block; }
   .audio video { position: absolute; inset: 0; opacity: 0; }
   .audio { background: #1d241f; }
@@ -224,4 +224,5 @@
     font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 4px; flex-shrink: 0;
     color: #cfcfcf; background: rgba(255, 255, 255, 0.1);
   }
+  @container (max-width: 340px) { .tag, .tc.muted { display: none; } }
 </style>

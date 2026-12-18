@@ -6,11 +6,12 @@
   import { bytes } from '../lib/format';
   import { dateTime } from '../lib/time';
 
+  let { compact = false }: { compact?: boolean } = $props();
   const f = $derived(session.files.find((x) => x.key === session.focus) ?? null);
   const twin = $derived(f ? session.files.find((x) => x.rawOf === f.key) : undefined);
 </script>
 
-<section class="viewer">
+<section class="viewer" class:compact>
   <div class="stage">
     {#if f}
       {#key f.key}
@@ -20,7 +21,9 @@
       <p class="muted">{t('viewer.empty')}</p>
     {/if}
   </div>
-  {#if f}
+  {#if f && compact}
+    <span class="name small">{f.name}</span>
+  {:else if f}
     <div class="meta">
       <span class="name">{f.name}{twin ? ' + JPG' : ''}</span>
       <dl>
@@ -39,6 +42,9 @@
 
 <style>
   .viewer { height: 42%; min-height: 220px; display: flex; gap: 16px; padding: 14px; border-bottom: 1px solid var(--line); }
+  .compact { height: auto; min-height: 0; flex-direction: column; gap: 8px; padding: 0; border: 0; }
+  .compact .stage { flex: none; aspect-ratio: 16 / 9; }
+  .small { font-size: var(--size-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .stage { flex: 1; min-width: 0; border-radius: 8px; overflow: hidden; background: #141414; display: grid; place-items: center; }
   .meta { width: 240px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px; overflow: auto; }
   .name { font-weight: 600; color: var(--text-strong); word-break: break-all; }
