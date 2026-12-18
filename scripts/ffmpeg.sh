@@ -41,8 +41,8 @@ COMMON=(
   --enable-decoder=h264,hevc,prores,dnxhd,mjpeg,mpeg2video,mpeg4,vp9,aac,aac_latm,mp3,mp3float,ac3,eac3,alac,flac,opus,vorbis
   --enable-decoder=pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_s32be,pcm_f32le,pcm_f32be,pcm_f64le,pcm_u8,pcm_alaw,pcm_mulaw
   --enable-parser=h264,hevc,aac,ac3,mpegaudio,mjpeg,mpeg4video,mpegvideo,dnxhd,vp9,flac,opus,vorbis
-  --enable-encoder=aac,mjpeg
-  --enable-muxer=mp4,mjpeg
+  --enable-encoder=aac,mjpeg,rawvideo
+  --enable-muxer=mp4,mjpeg,rawvideo
   --enable-filter=scale,format,setsar,trim,hstack,aresample,aformat,anull,null,atrim,pan,amerge,transpose,hflip,vflip
   --enable-swscale --enable-swresample
 )
