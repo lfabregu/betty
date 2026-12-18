@@ -185,7 +185,9 @@ pub fn strip(src: &Path, info: &Info, width: u32) -> io::Result<Vec<u8>> {
         return Err(io::Error::other("nothing to scrub"));
     }
     let mut c = command()?;
-    c.args(["-v", "error"]);
+    // Keyframes land before the seek points: keep their own times, or
+    // FFmpeg drops them as negative.
+    c.args(["-v", "error", "-copyts"]);
     let mut graph = String::new();
     for i in 0..STRIP {
         let t = info.duration * (i as f64 + 0.5) / STRIP as f64;
@@ -266,6 +268,17 @@ mod tests {
             assert!(d.video.unwrap().height == 360);
         }
         let jpg = strip(&src, &info, 96).unwrap();
+        assert_eq!(&jpg[..2], &[0xFF, 0xD8]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn strips_a_rush_whose_keyframes_fall_between_seek_points() {
+        let dir = tmp("gop");
+        // A single keyframe at the start: every seek point lands after it.
+        let Some(src) = clip(&dir, "g.mp4", &["-c:v", "mpeg4", "-g", "100", "-c:a", "aac"]) else { return };
+        let info = probe(&src).unwrap();
+        let jpg = strip(&src, &info, 64).unwrap();
         assert_eq!(&jpg[..2], &[0xFF, 0xD8]);
         let _ = std::fs::remove_dir_all(dir);
     }
