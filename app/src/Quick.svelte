@@ -37,8 +37,16 @@
   const sources = $derived([...drives, ...manual.filter((m) => !drives.some((d) => d.path === m.path))]);
   const isDrive = $derived(!!scan && drives.some((d) => d.path === scan!.root));
 
+  // One listing at a time: a card that stops answering must not pile them up.
+  let listing = false;
   async function list() {
-    drives = await run<Volume[]>('volumes.list');
+    if (listing) return;
+    listing = true;
+    try {
+      drives = await run<Volume[]>('volumes.list');
+    } finally {
+      listing = false;
+    }
   }
   list();
   const timer = setInterval(list, 2000);

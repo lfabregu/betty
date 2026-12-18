@@ -29,11 +29,14 @@ pub fn engine_of<'a>(app: &'a tauri::AppHandle, label: &str) -> &'a Mutex<Engine
 
 #[tauri::command]
 async fn run(app: tauri::AppHandle, window: tauri::Window, name: String, args: Value) -> Result<Value, String> {
-    engine_of(&app, window.label())
-        .lock()
-        .map_err(|_| "engine unavailable".to_string())?
-        .run(&name, args)
-        .map_err(|e| e.to_string())
+    // On a blocking thread: a slow or failing card holds this call, never
+    // the threads that serve the rest of the window.
+    let label = window.label().to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        engine_of(&app, &label).lock().map_err(|_| "engine unavailable".to_string())?.run(&name, args).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn main() {

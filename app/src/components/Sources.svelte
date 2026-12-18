@@ -24,9 +24,17 @@
   const detected = $derived([...fresh].map((p) => mounted.find((v) => v.path === p)?.name).filter(Boolean).pop() ?? '');
   const selectedName = $derived(sources.find((v) => v.path === selectedPath)?.name ?? '');
 
+  // One listing at a time: a card that stops answering must not pile them up.
+  let listing = false;
   async function list() {
+    if (listing) return;
+    listing = true;
     const before = new Set(mounted.map((v) => v.path));
-    mounted = await run<Volume[]>('volumes.list');
+    try {
+      mounted = await run<Volume[]>('volumes.list');
+    } finally {
+      listing = false;
+    }
     if (!first) {
       const added = mounted.filter((v) => !before.has(v.path)).map((v) => v.path);
       if (added.length) fresh = new Set([...fresh, ...added]);
