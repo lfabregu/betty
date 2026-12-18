@@ -246,7 +246,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "betty-app"
-version = "0.6.5"
+version = "0.6.6"
 dependencies = [
  "base64 0.22.1",
  "betty-copy",
@@ -267,7 +267,7 @@ dependencies = [
 
 [[package]]
 name = "betty-copy"
-version = "0.6.5"
+version = "0.6.6"
 dependencies = [
  "libc",
  "serde",
@@ -277,7 +277,7 @@ dependencies = [
 
 [[package]]
 name = "betty-core"
-version = "0.6.5"
+version = "0.6.6"
 dependencies = [
  "betty-copy",
  "betty-detect",
@@ -292,7 +292,7 @@ dependencies = [
 
 [[package]]
 name = "betty-detect"
-version = "0.6.5"
+version = "0.6.6"
 dependencies = [
  "betty-media",
  "serde",
@@ -300,14 +300,14 @@ dependencies = [
 
 [[package]]
 name = "betty-media"
-version = "0.6.5"
+version = "0.6.6"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "betty-meta"
-version = "0.6.5"
+version = "0.6.6"
 dependencies = [
  "betty-media",
  "kamadak-exif",
@@ -316,11 +316,11 @@ dependencies = [
 
 [[package]]
 name = "betty-play"
-version = "0.6.5"
+version = "0.6.6"
 
 [[package]]
 name = "betty-structure"
-version = "0.6.5"
+version = "0.6.6"
 dependencies = [
  "betty-media",
  "serde",
@@ -330,7 +330,7 @@ dependencies = [
 
 [[package]]
 name = "betty-thumbs"
-version = "0.6.5"
+version = "0.6.6"
 dependencies = [
  "betty-media",
  "betty-play",

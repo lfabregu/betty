@@ -59,7 +59,7 @@ export class Preview {
     private duration: number,
   ) {
     trace(`preview ${key} dur=${duration} MSE=${typeof MediaSource}`);
-    for (const ev of ['loadedmetadata', 'loadeddata', 'canplay', 'playing', 'waiting', 'stalled', 'error', 'ended'])
+    for (const ev of ['loadedmetadata', 'stalled', 'error'])
       video.addEventListener(ev, () => trace(`video ${ev} t=${video.currentTime.toFixed(2)} rs=${video.readyState} err=${video.error?.code ?? ''}:${video.error?.message ?? ''} buf=${ranges(video.buffered)}`));
     this.ms.addEventListener('sourceopen', () => trace('sourceopen'));
     this.ms.addEventListener('sourceended', () => trace('sourceended'));
@@ -132,7 +132,6 @@ export class Preview {
         return;
       }
       if (gen !== this.gen) return;
-      trace(`read ${bytes?.byteLength ?? 'none'} ${Object.prototype.toString.call(bytes)}`);
       if (bytes.byteLength === 0) {
         this.feedFrom = null;
         if (this.ms.readyState === 'open' && !sb.updating && this.endsAll()) this.ms.endOfStream();
@@ -144,7 +143,6 @@ export class Preview {
         trace(`append failed: ${e}`);
         throw e;
       }
-      trace(`appended sb=${ranges(sb.buffered)} t=${v.currentTime.toFixed(2)} rs=${v.readyState}`);
       this.pending = null;
       // The first pictures may start a hair after the asked time: step onto them.
       if (!rangeAt(sb.buffered, v.currentTime)) {

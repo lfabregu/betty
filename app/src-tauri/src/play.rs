@@ -103,7 +103,12 @@ pub fn player_log(app: AppHandle, msg: String) {
     use std::io::Write;
     let Ok(dir) = app.path().app_log_dir() else { return };
     let _ = std::fs::create_dir_all(&dir);
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("player.log")) {
+    let file = dir.join("player.log");
+    // Kept small: starts over past 256 KB.
+    if std::fs::metadata(&file).is_ok_and(|m| m.len() > 256 << 10) {
+        let _ = std::fs::remove_file(&file);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&file) {
         let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
         let _ = writeln!(f, "{t} {msg}");
     }
