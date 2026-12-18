@@ -52,7 +52,8 @@ pub fn card_kind(root: &Path) -> Option<CardKind> {
             CardKind::Camera
         });
     }
-    if root.join("PRIVATE/M4ROOT").is_dir() {
+    // XAVC (FX3, Z200) or XDCAM (FX6, FX9) cards.
+    if root.join("PRIVATE/M4ROOT").is_dir() || root.join("PRIVATE/XDROOT").is_dir() || root.join("XDROOT").is_dir() {
         return Some(CardKind::Sony);
     }
     let audio_at_top = fs::read_dir(root)
@@ -232,6 +233,13 @@ mod tests {
         for side in s.files.iter().filter(|f| f.kind == MediaKind::Sidecar) {
             assert!(s.files[side.sidecar_of.unwrap()].path.ends_with("C0001.MP4"));
         }
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn sony_xdcam_card_is_sony() {
+        let root = fake_card(&["PRIVATE/XDROOT/Clip/093_9845.MXF", "PRIVATE/XDROOT/Clip/093_9845M01.XML"]);
+        assert_eq!(card_kind(&root), Some(CardKind::Sony));
         fs::remove_dir_all(&root).unwrap();
     }
 

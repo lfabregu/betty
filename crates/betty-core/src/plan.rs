@@ -191,7 +191,12 @@ pub fn routes(c: &Ctx, a: &PlanArgs) -> Vec<(usize, PathBuf)> {
         .iter()
         .enumerate()
         .filter(|(_, f)| match f.kind {
-            MediaKind::Sidecar => a.sidecars && c.opts.sidecars && !f.sidecar_of.is_some_and(|m| excluded(&scan.files[m])),
+            // A card's own index files (MEDIAPRO.XML…) belong to no clip:
+            // they go with the camera system files, off by default.
+            MediaKind::Sidecar => match f.sidecar_of {
+                Some(m) => a.sidecars && c.opts.sidecars && !excluded(&scan.files[m]),
+                None => a.other,
+            },
             MediaKind::Other => a.other,
             _ => !excluded(f),
         })
