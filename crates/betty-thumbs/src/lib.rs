@@ -151,7 +151,9 @@ fn raw_thumb(src: &Path, max: u16) -> io::Result<Thumb> {
     let mut head = Vec::new();
     File::open(src)?.take(8 << 20).read_to_end(&mut head)?;
     let orient = orientation(&head);
-    let mut best: Option<(usize, &[u8])> = None;
+    // Every embedded JPEG, largest first: a false start (bytes that look
+    // like a JPEG header) is skipped for the next one that decodes.
+    let mut found: Vec<(usize, &[u8])> = Vec::new();
     let mut i = 0;
     while let Some(p) = find(&head[i..], &[0xFF, 0xD8, 0xFF]) {
         let start = i + p;
@@ -159,17 +161,21 @@ fn raw_thumb(src: &Path, max: u16) -> io::Result<Thumb> {
         let mut dec = jpeg_decoder::Decoder::new(slice);
         if dec.read_info().is_ok() {
             if let Some(info) = dec.info() {
-                let area = info.width as usize * info.height as usize;
-                if best.is_none_or(|(a, _)| area > a) {
-                    best = Some((area, slice));
-                }
+                found.push((info.width as usize * info.height as usize, slice));
             }
         }
         i = start + 3;
     }
-    let (_, jpeg) = best.ok_or_else(|| io::Error::other("no preview in this RAW"))?;
-    let inner = orientation(jpeg);
-    jpeg_thumb(jpeg, max, if inner != 1 { inner } else { orient })
+    found.sort_by_key(|&(area, _)| std::cmp::Reverse(area));
+    let mut last = io::Error::other("no preview in this RAW");
+    for (_, jpeg) in found {
+        let inner = orientation(jpeg);
+        match jpeg_thumb(jpeg, max, if inner != 1 { inner } else { orient }) {
+            Ok(t) => return Ok(t),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
 }
 
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
@@ -179,7 +185,8 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 fn video_thumb(src: &Path, max: u16) -> io::Result<Thumb> {
     if let Ok(mut c) = betty_play::command() {
         let out = c
-            .args(["-v", "error", "-ss", "1", "-i"])
+            // Nearest keyframe only: one picture decoded, whatever the GOP.
+            .args(["-v", "error", "-skip_frame", "nokey", "-noaccurate_seek", "-ss", "1", "-i"])
             .arg(src)
             .args(["-frames:v", "1", "-vf", &format!("scale={max}:{max}:force_original_aspect_ratio=decrease"), "-f", "mjpeg", "-"])
             .stderr(Stdio::null())

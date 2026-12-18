@@ -86,6 +86,7 @@ pub struct Preview {
     src: PathBuf,
     start: f64,
     video: bool,
+    hw: bool,
     encoder: usize,
     sent: u64,
 }
@@ -97,13 +98,14 @@ impl Preview {
         if video && encoders().is_empty() {
             return Err(io::Error::other("no H.264 encoder in FFmpeg"));
         }
-        let (child, out) = spawn(src, video, start, 0)?;
+        let hw = hardware(info);
+        let (child, out) = spawn(src, video, hw, start, 0)?;
         let mime = match (video, info.audio.is_some()) {
             (true, true) => r#"video/mp4; codecs="avc1.640028, mp4a.40.2""#,
             (true, false) => r#"video/mp4; codecs="avc1.640028""#,
             _ => r#"audio/mp4; codecs="mp4a.40.2""#,
         };
-        Ok(Preview { child, out, mime, src: src.to_path_buf(), start, video, encoder: 0, sent: 0 })
+        Ok(Preview { child, out, mime, src: src.to_path_buf(), start, video, hw, encoder: 0, sent: 0 })
     }
 
     /// The next piece of the stream, at most `max` bytes; empty at the end.
@@ -115,7 +117,7 @@ impl Preview {
                 // That encoder refused this machine or this picture: next one.
                 let _ = self.child.wait();
                 self.encoder += 1;
-                (self.child, self.out) = spawn(&self.src, true, self.start, self.encoder)?;
+                (self.child, self.out) = spawn(&self.src, true, self.hw, self.start, self.encoder)?;
                 continue;
             }
             self.sent += n as u64;
@@ -132,11 +134,28 @@ impl Drop for Preview {
     }
 }
 
-fn spawn(src: &Path, video: bool, start: f64, encoder: usize) -> io::Result<(Child, ChildStdout)> {
+/// Hardware decoding only where the machine's decoder takes the picture:
+/// Apple's refuses H.264 4:2:2 / 10-bit (Panasonic, Sony) without falling
+/// back, and FFmpeg then drops nearly every frame. Those go to the CPU,
+/// which still runs faster than real time.
+fn hardware(info: &Info) -> bool {
+    info.video.as_ref().is_some_and(|v| match v.codec.as_str() {
+        "h264" => v.pix == "yuv420p" || v.pix == "yuvj420p",
+        "hevc" => v.pix.starts_with("yuv420p") || cfg!(target_os = "macos"),
+        "prores" => cfg!(target_os = "macos"),
+        _ => false,
+    })
+}
+
+fn hwaccel(c: &mut Command) {
+    c.args(["-hwaccel", if cfg!(target_os = "macos") { "videotoolbox" } else { "auto" }]);
+}
+
+fn spawn(src: &Path, video: bool, hw: bool, start: f64, encoder: usize) -> io::Result<(Child, ChildStdout)> {
     let mut c = command()?;
     c.args(["-v", "error"]);
-    if video {
-        c.args(["-hwaccel", if cfg!(target_os = "macos") { "videotoolbox" } else { "auto" }]);
+    if video && hw {
+        hwaccel(&mut c);
     }
     c.args(["-ss", &format!("{:.3}", start.max(0.0))]).arg("-i").arg(src);
     if video {
@@ -150,7 +169,7 @@ fn spawn(src: &Path, video: bool, start: f64, encoder: usize) -> io::Result<(Chi
         c.args(["-vn", "-map", "0:a:0"]);
     }
     c.args(["-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "48000"])
-        .args(["-f", "mp4", "-movflags", "empty_moov+default_base_moof+frag_keyframe", "-frag_duration", "500000", "pipe:1"])
+        .args(["-write_tmcd", "0", "-f", "mp4", "-movflags", "empty_moov+default_base_moof+frag_keyframe", "-frag_duration", "500000", "pipe:1"])
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     let mut child = c.spawn()?;
@@ -159,8 +178,8 @@ fn spawn(src: &Path, video: bool, start: f64, encoder: usize) -> io::Result<(Chi
 }
 
 /// [`STRIP`] frames side by side (JPEG), evenly spread over the rush, each
-/// `width` pixels wide. Each frame is found by a seek, so a long rush costs
-/// the same as a short one.
+/// `width` pixels wide. Each frame is the keyframe nearest a seek point:
+/// one picture decoded per frame, so a long rush costs the same as a short one.
 pub fn strip(src: &Path, info: &Info, width: u32) -> io::Result<Vec<u8>> {
     if info.video.is_none() || info.duration <= 0.0 {
         return Err(io::Error::other("nothing to scrub"));
@@ -170,8 +189,11 @@ pub fn strip(src: &Path, info: &Info, width: u32) -> io::Result<Vec<u8>> {
     let mut graph = String::new();
     for i in 0..STRIP {
         let t = info.duration * (i as f64 + 0.5) / STRIP as f64;
-        c.args(["-ss", &format!("{t:.3}")]).arg("-i").arg(src);
-        graph += &format!("[{i}:v:0]scale={width}:-2,setsar=1,trim=end_frame=1[f{i}];");
+        if hardware(info) {
+            hwaccel(&mut c);
+        }
+        c.args(["-skip_frame", "nokey", "-noaccurate_seek", "-ss", &format!("{t:.3}")]).arg("-i").arg(src);
+        graph += &format!("[{i}:v:0]scale={width}:-2:flags=fast_bilinear,setsar=1,trim=end_frame=1[f{i}];");
     }
     graph += &(0..STRIP).map(|i| format!("[f{i}]")).collect::<String>();
     graph += &format!("hstack=inputs={STRIP}[out]");
