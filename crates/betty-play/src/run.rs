@@ -87,7 +87,7 @@ pub struct Preview {
     start: f64,
     video: bool,
     hw: bool,
-    many: bool,
+    sound: Sound,
     encoder: usize,
     sent: u64,
 }
@@ -100,14 +100,14 @@ impl Preview {
             return Err(io::Error::other("no H.264 encoder in FFmpeg"));
         }
         let hw = hardware(info);
-        let many = info.audio.as_ref().is_some_and(|a| a.channels > 2);
-        let (child, out) = spawn(src, video, hw, many, start, 0)?;
+        let sound = Sound::of(info);
+        let (child, out) = spawn(src, video, hw, sound, start, 0)?;
         let mime = match (video, info.audio.is_some()) {
             (true, true) => r#"video/mp4; codecs="avc1.640028, mp4a.40.2""#,
             (true, false) => r#"video/mp4; codecs="avc1.640028""#,
             _ => r#"audio/mp4; codecs="mp4a.40.2""#,
         };
-        Ok(Preview { child, out, mime, src: src.to_path_buf(), start, video, hw, many, encoder: 0, sent: 0 })
+        Ok(Preview { child, out, mime, src: src.to_path_buf(), start, video, hw, sound, encoder: 0, sent: 0 })
     }
 
     /// The next piece of the stream, at most `max` bytes; empty at the end.
@@ -119,7 +119,7 @@ impl Preview {
                 // That encoder refused this machine or this picture: next one.
                 let _ = self.child.wait();
                 self.encoder += 1;
-                (self.child, self.out) = spawn(&self.src, true, self.hw, self.many, self.start, self.encoder)?;
+                (self.child, self.out) = spawn(&self.src, true, self.hw, self.sound, self.start, self.encoder)?;
                 continue;
             }
             self.sent += n as u64;
@@ -153,7 +153,31 @@ fn hwaccel(c: &mut Command) {
     c.args(["-hwaccel", if cfg!(target_os = "macos") { "videotoolbox" } else { "auto" }]);
 }
 
-fn spawn(src: &Path, video: bool, hw: bool, many: bool, start: f64, encoder: usize) -> io::Result<(Child, ChildStdout)> {
+/// How the preview makes stereo from the file's sound.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Sound {
+    /// Mono or stereo: as it is.
+    Plain,
+    /// More than two channels in one stream (a sound recorder: MixL, MixR,
+    /// then each mic): channels 1 and 2, the recorder's mix. Plain
+    /// downmixing would read 3 channels as 2.1 and drop the third.
+    FirstTwo,
+    /// One mono stream per channel (Sony, Canon): streams 1 and 2, left
+    /// and right, so a mic on CH2 is heard too.
+    MonoPair,
+}
+
+impl Sound {
+    fn of(info: &Info) -> Sound {
+        match &info.audio {
+            Some(a) if a.channels > 2 => Sound::FirstTwo,
+            Some(a) if a.channels == 1 && a.tracks > 1 => Sound::MonoPair,
+            _ => Sound::Plain,
+        }
+    }
+}
+
+fn spawn(src: &Path, video: bool, hw: bool, sound: Sound, start: f64, encoder: usize) -> io::Result<(Child, ChildStdout)> {
     let mut c = command()?;
     c.args(["-v", "error"]);
     if video && hw {
@@ -162,22 +186,25 @@ fn spawn(src: &Path, video: bool, hw: bool, many: bool, start: f64, encoder: usi
     c.args(["-ss", &format!("{:.3}", start.max(0.0))]).arg("-i").arg(src);
     if video {
         let enc = encoders()[encoder];
-        c.args(["-map", "0:v:0", "-map", "0:a:0?"])
-            .args(["-vf", "scale=-2:'min(720,ih)':flags=bilinear,format=yuv420p"])
+        c.args(["-map", "0:v:0"]);
+        if sound != Sound::MonoPair {
+            c.args(["-map", "0:a:0?"]);
+        }
+        c.args(["-vf", "scale=-2:'min(720,ih)':flags=bilinear,format=yuv420p"])
             .args(["-c:v", enc])
             .args(encoder_args(enc))
             .args(["-g", "30"]);
     } else {
-        c.args(["-vn", "-map", "0:a:0"]);
+        c.arg("-vn");
+        if sound != Sound::MonoPair {
+            c.args(["-map", "0:a:0"]);
+        }
     }
-    // More than two tracks (a sound recorder: MixL, MixR, then each mic):
-    // hear tracks 1 and 2, the recorder's mix. Plain downmixing would read
-    // 3 tracks as 2.1 and drop the third.
-    if many {
-        c.args(["-af", "pan=stereo|c0=c0|c1=c1"]);
-    } else {
-        c.args(["-ac", "2"]);
-    }
+    match sound {
+        Sound::Plain => c.args(["-ac", "2"]),
+        Sound::FirstTwo => c.args(["-af", "pan=stereo|c0=c0|c1=c1"]),
+        Sound::MonoPair => c.args(["-filter_complex", "[0:a:0][0:a:1]amerge=inputs=2[a]", "-map", "[a]"]),
+    };
     c.args(["-c:a", "aac", "-b:a", "192k", "-ar", "48000"])
         .args(["-write_tmcd", "0", "-f", "mp4", "-movflags", "empty_moov+default_base_moof+frag_keyframe", "-frag_duration", "500000", "pipe:1"])
         .stdout(Stdio::piped())

@@ -223,13 +223,15 @@ mod tests {
         let root = fake_card(&[
             "PRIVATE/M4ROOT/CLIP/C0001.MP4",
             "PRIVATE/M4ROOT/CLIP/C0001M01.XML",
+            "PRIVATE/M4ROOT/THMBNL/C0001T01.JPG",
             "PRIVATE/M4ROOT/CLIP/C0002.MP4",
         ]);
         assert_eq!(card_kind(&root), Some(CardKind::Sony));
         let s = scan(&root).unwrap();
-        let xml = s.files.iter().find(|f| f.kind == MediaKind::Sidecar).unwrap();
-        let clip = &s.files[xml.sidecar_of.unwrap()];
-        assert!(clip.path.ends_with("C0001.MP4"));
+        assert_eq!((s.totals.photos, s.totals.videos, s.totals.sidecars), (0, 2, 2));
+        for side in s.files.iter().filter(|f| f.kind == MediaKind::Sidecar) {
+            assert!(s.files[side.sidecar_of.unwrap()].path.ends_with("C0001.MP4"));
+        }
         fs::remove_dir_all(&root).unwrap();
     }
 

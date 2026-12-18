@@ -57,6 +57,9 @@ pub fn classify(path: &Path) -> MediaKind {
     let Some(ext) = ext_lower(path) else {
         return MediaKind::Other;
     };
+    if camera_extra(path) {
+        return MediaKind::Sidecar;
+    }
     let e = ext.as_str();
     if RAW.contains(&e) || JPEG.contains(&e) || HEIF.contains(&e) || OTHER_PHOTO.contains(&e) {
         MediaKind::Photo
@@ -69,6 +72,18 @@ pub fn classify(path: &Path) -> MediaKind {
     } else {
         MediaKind::Other
     }
+}
+
+/// Files a camera writes next to a clip: Sony thumbnails (`THMBNL`) and
+/// proxies (`M4ROOT/SUB`). They follow their clip, never shown as rushes.
+fn camera_extra(path: &Path) -> bool {
+    let dirs: Vec<String> = path
+        .parent()
+        .into_iter()
+        .flat_map(|p| p.components())
+        .filter_map(|c| c.as_os_str().to_str().map(|s| s.to_ascii_uppercase()))
+        .collect();
+    dirs.iter().any(|d| d == "THMBNL") || dirs.windows(2).any(|w| w[0] == "M4ROOT" && w[1] == "SUB")
 }
 
 /// Photo format, or `None` when the file is not a photo.
@@ -107,6 +122,14 @@ mod tests {
     fn sony_sidecar_and_audio() {
         assert_eq!(classify(Path::new("PRIVATE/M4ROOT/CLIP/C0001M01.XML")), MediaKind::Sidecar);
         assert_eq!(classify(Path::new("250614_012.WAV")), MediaKind::Audio);
+    }
+
+    #[test]
+    fn sony_thumbnails_and_proxies_follow_the_clip() {
+        assert_eq!(classify(Path::new("PRIVATE/M4ROOT/THMBNL/C8433T01.JPG")), MediaKind::Sidecar);
+        assert_eq!(classify(Path::new("PRIVATE/M4ROOT/SUB/C8433S03.MP4")), MediaKind::Sidecar);
+        assert_eq!(classify(Path::new("PRIVATE/M4ROOT/CLIP/C8433.MP4")), MediaKind::Video);
+        assert_eq!(classify(Path::new("Photos/SUB/IMG_1.JPG")), MediaKind::Photo);
     }
 
     #[test]

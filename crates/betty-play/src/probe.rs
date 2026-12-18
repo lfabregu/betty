@@ -22,6 +22,9 @@ pub struct AudioInfo {
     pub codec: String,
     pub rate: u32,
     pub channels: u32,
+    /// Audio streams in the file (Sony and Canon cameras write one mono
+    /// stream per channel).
+    pub tracks: u32,
 }
 
 /// Reads `ffmpeg -i` output: the first real video stream (cover images
@@ -38,8 +41,9 @@ pub fn parse(text: &str) -> Info {
                 info.video = video(rest);
             }
         } else if let Some(rest) = after(line, "Audio: ") {
-            if info.audio.is_none() {
-                info.audio = audio(rest);
+            match &mut info.audio {
+                Some(a) => a.tracks += 1,
+                None => info.audio = audio(rest),
             }
         }
     }
@@ -99,7 +103,7 @@ fn video(rest: &str) -> Option<VideoInfo> {
 fn audio(rest: &str) -> Option<AudioInfo> {
     let p = parts(rest);
     let codec = first_word(p.first()?);
-    let mut a = AudioInfo { codec, rate: 0, channels: 0 };
+    let mut a = AudioInfo { codec, rate: 0, channels: 0, tracks: 1 };
     for part in &p[1..] {
         if let Some(r) = part.strip_suffix(" Hz") {
             a.rate = r.trim().parse().unwrap_or(0);
@@ -148,6 +152,19 @@ mod tests {
         assert_eq!(i.duration, 3.0);
         assert!(i.video.is_none());
         assert_eq!(i.audio.unwrap().channels, 4);
+    }
+
+    #[test]
+    fn mono_tracks_are_counted() {
+        let text = "  Duration: 00:00:04.80, start: 0.000000, bitrate: 167999 kb/s
+  Stream #0:0[0x1](und): Video: h264 (High 4:2:2) (avc1 / 0x31637661), yuv422p10le(tv, bt709/bt709/arib-std-b67, progressive), 3840x2160 [SAR 1:1 DAR 16:9], 159994 kb/s, 25 fps, 25 tbr, 25k tbn (default)
+  Stream #0:1[0x2](und): Audio: pcm_s24be (in24 / 0x34326E69), 48000 Hz, mono, s32 (24 bit), 1152 kb/s (default)
+  Stream #0:2[0x3](und): Audio: pcm_s24be (in24 / 0x34326E69), 48000 Hz, mono, s32 (24 bit), 1152 kb/s (default)
+  Stream #0:3[0x4](und): Audio: pcm_s24be (in24 / 0x34326E69), 48000 Hz, mono, s32 (24 bit), 1152 kb/s (default)
+  Stream #0:4[0x5](und): Audio: pcm_s24be (in24 / 0x34326E69), 48000 Hz, mono, s32 (24 bit), 1152 kb/s (default)
+  Stream #0:5[0x6](und): Data: none (rtmd / 0x646D7472), 3532 kb/s (default)";
+        let a = parse(text).audio.unwrap();
+        assert_eq!((a.channels, a.tracks), (1, 4));
     }
 
     #[test]
