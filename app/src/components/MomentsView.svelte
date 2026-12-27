@@ -1,10 +1,11 @@
 <script lang="ts">
   import { range } from '../lib/format';
   import Tile from './Tile.svelte';
+  import Check from './Check.svelte';
   import SelectionBar from './SelectionBar.svelte';
   import { run, type Group } from '../lib/engine';
   import Viewer from './Viewer.svelte';
-  import { session, select, tiles, addMoment, assign, apply, clearOnEmpty } from '../lib/session.svelte';
+  import { session, select, tiles, addMoment, dropInto, apply, clearOnEmpty, toggle, ticked, untick } from '../lib/session.svelte';
   import { t } from '../lib/i18n.svelte';
   import { clock, day } from '../lib/time';
 
@@ -62,6 +63,17 @@
     }
     return session.model.moments.map((m) => ({ m, ...(by.get(m) ?? { a: 0, b: 0, n: 0 }) }));
   });
+  const members = $derived.by(() => {
+    const by = new Map<string, string[]>();
+    for (const f of session.files) {
+      if (f.rawOf || !f.moment) continue;
+      const keys = by.get(f.moment);
+      if (keys) keys.push(f.key);
+      else by.set(f.moment, [f.key]);
+    }
+    return by;
+  });
+  const inMoment = (m: string) => members.get(m) ?? [];
   const unassigned = $derived(tiles(session.files).filter((f) => !f.moment).length);
   // Several days on the card: one tick per day, at local midnight.
   const days = $derived(!!span && span.b - span.a > 30 * 3600);
@@ -81,15 +93,13 @@
     return out;
   });
 
+  /** The time, with its day when the card holds several. */
+  const when = (s: number | null) => (days && s ? `${day(s)} ${clock(s)}` : clock(s));
+
   const selRange = $derived.by(() => {
     const r = range(session.files.flatMap((f) => (session.selected.has(f.key) && f.modified ? [f.modified] : [])));
-    return r ? `${clock(r[0])} → ${clock(r[1])}` : '';
+    return r ? `${when(r[0])} → ${when(r[1])}` : '';
   });
-
-  function pickBlock(b: (typeof blocks)[number]) {
-    session.selected = new Set(b.tiles.map((x) => x.key));
-    session.focus = b.tiles[0]?.key ?? null;
-  }
 
   const blockMoment = (b: (typeof blocks)[number]) => {
     const m = b.tiles[0]?.moment;
@@ -100,14 +110,16 @@
   // named after its start time. Undo takes it all back.
   async function acceptAll() {
     for (const b of blocks) {
-      if (b.tiles.some((x) => !x.moment)) await addMoment(clock(b.start).replace(':', 'h'), b.tiles.filter((x) => !x.moment).map((x) => x.key));
+      if (b.tiles.some((x) => !x.moment)) await addMoment(when(b.start).replace(':', 'h').replace(/\.$/, ''), b.tiles.filter((x) => !x.moment).map((x) => x.key));
     }
   }
 
   async function createMoment(e: SubmitEvent) {
     e.preventDefault();
     if (!newMoment.trim()) return;
-    await addMoment(newMoment.trim(), session.selected);
+    const keys = [...session.selected];
+    await addMoment(newMoment.trim(), keys);
+    untick(keys);
     newMoment = '';
   }
 
@@ -132,7 +144,7 @@
       <section class="timeline">
         <div class="head">
           <h2 class="label">{t('moments.timeline')}</h2>
-          <span class="muted">{day(span.a)} · {clock(span.a)} – {clock(span.b)}</span>
+          <span class="muted">{days ? `${day(span.a)} – ${day(span.b)}` : `${day(span.a)} · ${clock(span.a)} – ${clock(span.b)}`}</span>
         </div>
         <div class="bands">
           {#each bands as b}
@@ -166,12 +178,14 @@
       <div class="groups" onclick={clearOnEmpty}>
         {#each blocks as b (b.start)}
           {@const m = blockMoment(b)}
+          {@const keys = b.tiles.map((x) => x.key)}
           <section class="group">
-            <button class="ghead" onclick={() => pickBlock(b)} title={t('moments.selectBlock')}>
+            <div class="ghead">
+              <Check {...ticked(keys)} label={t('moments.selectBlock')} ontoggle={() => toggle(keys)} />
               <span class="gdot" style:background={m ? color(m) : '#555'}></span>
               <h3 title={m ? t('moments.rename') : undefined} ondblclick={(e) => { if (m) { e.stopPropagation(); renaming = m; } }}>{m ?? t('moments.unassigned')}</h3>
-              <span class="muted">{clock(b.start)} – {clock(b.end)} · {t('summary.items', { n: b.tiles.length })}</span>
-            </button>
+              <span class="muted">{when(b.start)} – {clock(b.end)} · {t('summary.items', { n: b.tiles.length })}</span>
+            </div>
             <div class="strip">
               {#each b.tiles as tile (tile.key)}
                 <Tile {tile} label={clock(tile.modified)} onpick={(e) => select(tile.key, e, order)} />
@@ -197,9 +211,13 @@
           ondragover={(e) => e.preventDefault()}
           ondrop={(e) => {
             e.preventDefault();
-            assign(session.selected, b.m);
+            dropInto(b.m);
           }}
         >
+          {#if b.n}
+            {@const keys = inMoment(b.m)}
+            <Check {...ticked(keys)} label={t('moments.select', { name: b.m })} ontoggle={() => toggle(keys)} />
+          {/if}
           <span class="gdot" style:background={color(b.m)}></span>
           {#if renaming === b.m}
             <!-- svelte-ignore a11y_autofocus -->
@@ -249,7 +267,7 @@
   .hist div { flex: 1; background: #4a6aa8; border-radius: 1px 1px 0 0; min-height: 0; }
   .cut { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: #e0a050; border-radius: 1px; }
   .ticks { position: relative; height: 16px; margin-top: 4px; }
-  .ticks span { position: absolute; transform: translateX(-50%); font-size: 10px; color: var(--text-muted); }
+  .ticks span { position: absolute; transform: translateX(-50%); font-size: 10px; white-space: nowrap; color: var(--text-muted); }
   .cutbar { display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-bottom: 1px solid var(--line); }
   .cutbar label { display: flex; align-items: center; gap: 8px; }
   .cutbar input { width: 120px; accent-color: #e0a050; }
@@ -259,9 +277,8 @@
   .spacer { flex: 1; }
   .groups { flex: 1; overflow: auto; padding: 6px 18px 18px; }
   .group { margin-top: 14px; }
-  .ghead { display: flex; align-items: baseline; gap: 10px; border: none; background: none; padding: 4px 0 8px; text-align: left; }
+  .ghead { display: flex; align-items: center; gap: 10px; padding: 4px 0 8px; }
   .ghead h3 { margin: 0; font-size: 13px; color: var(--text-strong); }
-  .ghead:hover h3 { color: var(--accent-text); }
   .gdot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; align-self: center; }
   .strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px 8px; }
   .list { display: flex; flex-direction: column; gap: 2px; }

@@ -8,7 +8,7 @@ use betty_media::{photo_format, MediaKind};
 use betty_structure::{clean_name, route_full, snake, FileFacts, FolderId, Route, Rule, Structure};
 use chrono::Local;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 #[derive(Debug, Deserialize)]
@@ -27,6 +27,16 @@ pub struct PlanArgs {
     /// Delete the last copy of this session before copying.
     #[serde(default)]
     pub replace: bool,
+    /// Copy these files only (keys). Without it, the whole card.
+    #[serde(default)]
+    pub only: Option<BTreeSet<String>>,
+}
+
+impl PlanArgs {
+    /// The file is part of what the user asked for.
+    pub fn picked(&self, key: &str) -> bool {
+        self.only.as_ref().is_none_or(|o| o.contains(key))
+    }
 }
 
 fn yes() -> bool {
@@ -186,7 +196,10 @@ pub fn wants(c: &Ctx, kind: MediaKind) -> bool {
 /// Files that will be copied, with where each one goes.
 pub fn routes(c: &Ctx, a: &PlanArgs) -> Vec<(usize, PathBuf)> {
     let (scan, s) = (c.scan, c.s);
-    let excluded = |f: &ScannedFile| s.excluded.contains(&key(f)) || !wants(c, f.kind);
+    let excluded = |f: &ScannedFile| {
+        let k = key(f);
+        !a.picked(&k) || s.excluded.contains(&k) || !wants(c, f.kind)
+    };
     scan.files
         .iter()
         .enumerate()
@@ -240,6 +253,8 @@ pub struct LastCopy {
     pub done: bool,
     /// Added to an existing dérush: never deleted by "Replace".
     pub added: bool,
+    /// The files it was limited to, if any.
+    pub only: Option<BTreeSet<String>>,
 }
 
 /// "Add to dérush…": the folder this card goes into, and what it remembers.
@@ -289,7 +304,7 @@ impl Engine {
             return Ok((PathBuf::from(&t.name), false));
         }
         if let Some(l) = &self.last {
-            if !a.replace && !l.done && l.dests == a.dests && l.name == a.project.trim() {
+            if !a.replace && !l.done && l.dests == a.dests && l.name == a.project.trim() && l.only == a.only {
                 return Ok((l.folder.clone(), true));
             }
         }
@@ -335,7 +350,7 @@ impl Engine {
             })
             .collect();
         let dirs = s.dirs().into_iter().map(|d| project.join(d.iter().map(|x| snake(x)).collect::<PathBuf>())).collect();
-        self.last = Some(LastCopy { name: a.project.trim().to_string(), folder: project.clone(), dests: a.dests.clone(), done: false, added: self.add_to.is_some() });
+        self.last = Some(LastCopy { name: a.project.trim().to_string(), folder: project.clone(), dests: a.dests.clone(), done: false, added: self.add_to.is_some(), only: a.only });
         Ok(Job { items, dests: a.dests, project, dirs })
     }
 

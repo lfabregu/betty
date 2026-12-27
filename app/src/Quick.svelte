@@ -99,7 +99,7 @@
   async function start() {
     showReport = false;
     copied = plan?.folder ?? '';
-    await startCopy({ project: '', dests: [dest] });
+    await startCopy({ project: '', dests: [dest] }, plan);
   }
 
   $effect(() => {
@@ -194,7 +194,7 @@
       </div>
       <button class="btn" onclick={cancelCopy}>{t('action.stop')}</button>
     {:else}
-      <button class="btn-primary big" disabled={!canCopy} onclick={start}>{t('action.startCopy')}</button>
+      <button class="btn-primary big" disabled={!canCopy} onclick={start}>{t(plan?.left ? 'action.startCopy' : 'action.copyAll')}</button>
     {/if}
     <button class="link" onclick={full}>{t('quick.full')}</button>
   </footer>

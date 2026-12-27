@@ -99,6 +99,20 @@ impl Editor {
         Ok(created)
     }
 
+    /// Another card: what was decided file by file belongs to the last one,
+    /// and two cards of a camera can hold the same file names. Folders stay.
+    pub fn forget_files(&mut self) {
+        for s in self.undo.iter_mut().chain(&mut self.redo).chain([&mut self.current]) {
+            s.moments.clear();
+            s.excluded.clear();
+        }
+        // Edits that were only about files are now empty steps.
+        self.undo.dedup();
+        self.undo.pop_if(|s| *s == self.current);
+        self.redo.dedup();
+        self.redo.pop_if(|s| *s == self.current);
+    }
+
     pub fn undo(&mut self) -> bool {
         match self.undo.pop() {
             Some(prev) => {

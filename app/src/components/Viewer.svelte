@@ -8,6 +8,8 @@
 
   let { compact = false }: { compact?: boolean } = $props();
   const f = $derived(session.files.find((x) => x.key === session.focus) ?? null);
+  // Part of the copy as it stands: not left out, and ticked if some files are.
+  const copied = $derived(!!f && !f.excluded && (!session.selected.size || session.selected.has(f.key)));
   const twin = $derived(f ? session.files.find((x) => x.rawOf === f.key) : undefined);
 </script>
 
@@ -33,7 +35,7 @@
         <dt>{t('meta.size')}</dt><dd>{bytes(f.size + (twin?.size ?? 0))}</dd>
         <dt>{t('meta.moment')}</dt><dd>{f.moment ?? '—'}</dd>
         <dt>{t('meta.folder')}</dt><dd class="accent">{f.excluded ? '—' : f.dest}</dd>
-        <dt>{t('meta.copy')}</dt><dd class:off={f.excluded}>{f.excluded ? t('meta.excluded') : t('meta.included')}</dd>
+        <dt>{t('meta.copy')}</dt><dd class:off={!copied}>{copied ? t('meta.included') : t('meta.excluded')}</dd>
         <dt>{t('meta.card')}</dt><dd class="path" title={f.key}>{f.key}</dd>
       </dl>
     </div>

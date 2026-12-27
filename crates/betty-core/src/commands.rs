@@ -24,7 +24,7 @@ pub static COMMANDS: &[CommandInfo] = &[
     CommandInfo { name: "structure.clear", summary: "Start the structure over", run: clear },
     CommandInfo { name: "structure.undo", summary: "Undo the last structure edit", run: undo },
     CommandInfo { name: "structure.redo", summary: "Redo", run: redo },
-    CommandInfo { name: "copy.plan", summary: "Where each file will go: { project, sidecars?, other? }", run: plan },
+    CommandInfo { name: "copy.plan", summary: "Where each file will go: { project, only?, sidecars?, other? } (only: keys to copy, else the whole card)", run: plan },
     CommandInfo { name: "presets.list", summary: "Built-in presets: { lang }", run: presets_list },
     CommandInfo { name: "presets.load", summary: "Replace the structure with a preset (undoable): { id, lang }", run: presets_load },
     CommandInfo { name: "presets.save", summary: "Save the current structure as a preset: { name }", run: presets_save },
@@ -84,6 +84,7 @@ fn scan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
     cams.dedup();
     out["cameras"] = json!(cams);
     e.scan = Some(s);
+    e.editor.forget_files();
     // Adding to a dérush: this card is sorted into its moments right away.
     e.propose_moments()?;
     Ok(out)
@@ -340,6 +341,7 @@ fn plan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
             .enumerate()
             .filter(|(i, f)| {
                 crate::plan::is_media(f)
+                    && a.picked(&crate::plan::key(f))
                     && !c.s.excluded.contains(&crate::plan::key(f))
                     && crate::plan::place(&c, *i).1.is_none()
             })
@@ -347,6 +349,10 @@ fn plan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
     } else {
         0
     };
+    // What stays on the card only: said clearly, so nobody formats a card
+    // after copying a part of it.
+    let media = scan.files.iter().filter(|f| crate::plan::is_media(f)).count();
+    let left = media - routes.iter().filter(|(i, _)| crate::plan::is_media(&scan.files[*i])).count();
     let mut bytes = 0;
     let files: Vec<Value> = routes
         .iter()
@@ -368,7 +374,7 @@ fn plan(e: &mut Engine, args: Value) -> Result<Value, CommandError> {
         Err(_) => (String::new(), false),
     };
     let last = e.last.as_ref().map(|l| json!({ "folder": l.folder, "done": l.done, "added": l.added }));
-    Ok(json!({ "project": project, "folder": folder, "resume": resume, "last": last, "count": files.len(), "unplaced": unplaced, "bytes": bytes, "files": files, "skipped": if a.other { 0 } else { scan.totals.other },
+    Ok(json!({ "project": project, "folder": folder, "resume": resume, "last": last, "count": files.len(), "unplaced": unplaced, "left": left, "bytes": bytes, "files": files, "skipped": if a.other { 0 } else { scan.totals.other },
         "excluded": e.editor.structure().excluded.len() }))
 }
 
@@ -517,6 +523,64 @@ mod tests {
         let plan = e.run("copy.plan", args.clone()).unwrap();
         assert_eq!(plan["resume"], true);
         assert_eq!(copy(&mut e, args), third);
+    }
+
+    #[test]
+    fn a_selection_is_copied_alone() {
+        let base = std::env::temp_dir().join(format!("betty-core-only-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("card");
+        for p in ["DCIM/100_PANA/P1000001.RW2", "DCIM/100_PANA/P1000001.XMP", "DCIM/100_PANA/P1000002.MOV", "DCIM/100_PANA/P1000003.MOV"] {
+            let p = root.join(p);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"x").unwrap();
+        }
+        let work = base.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let mut e = Engine::new();
+        e.run("card.scan", json!({ "path": root })).unwrap();
+        let args = |only: Value| json!({ "project": "T", "dests": [work], "only": only });
+        let plan = |e: &mut Engine, only: Value| e.run("copy.plan", args(only)).unwrap();
+        // No selection: the whole card, nothing left behind.
+        let r = plan(&mut e, Value::Null);
+        assert_eq!((r["count"].as_u64(), r["left"].as_u64()), (Some(4), Some(0)));
+        // One photo: its sidecar follows, the two clips stay.
+        let one = json!(["DCIM/100_PANA/P1000001.RW2"]);
+        let r = plan(&mut e, one.clone());
+        assert_eq!((r["count"].as_u64(), r["left"].as_u64()), (Some(2), Some(2)));
+        let job = e.copy_job(args(one.clone())).unwrap();
+        assert_eq!(job.items.len(), 2);
+        // Stopped: the same selection resumes, another one starts its own folder.
+        e.copy_finished(false);
+        assert_eq!(plan(&mut e, one)["resume"], true);
+        assert_eq!(plan(&mut e, json!(["DCIM/100_PANA/P1000002.MOV"]))["resume"], false);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_new_card_starts_with_every_file() {
+        let base = std::env::temp_dir().join(format!("betty-core-cards-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let clip = "DCIM/100_PANA/P1000001.MOV";
+        for card in ["a", "b"] {
+            let p = base.join(card).join(clip);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"x").unwrap();
+        }
+        let mut e = Engine::new();
+        e.run("card.scan", json!({ "path": base.join("a") })).unwrap();
+        e.run("structure.apply", json!({ "op": "addMoment", "name": "Live", "files": [clip] })).unwrap();
+        e.run("structure.apply", json!({ "op": "include", "files": [clip], "include": false })).unwrap();
+        assert_eq!(e.run("copy.plan", json!({})).unwrap()["count"], 0);
+        // Same camera, same file name, other card: copied, in no moment. The folders stay.
+        e.run("card.scan", json!({ "path": base.join("b") })).unwrap();
+        assert_eq!(e.run("copy.plan", json!({})).unwrap()["count"], 1);
+        assert!(e.run("files.list", Value::Null).unwrap()[0]["moment"].is_null());
+        assert_eq!(e.run("structure.get", Value::Null).unwrap()["moments"][0], "Live");
+        // One step back is the moment itself, not an empty step.
+        let r = e.run("structure.undo", Value::Null).unwrap();
+        assert_eq!((r["moments"].as_array().unwrap().len(), &r["canUndo"]), (0, &json!(false)));
+        let _ = std::fs::remove_dir_all(base);
     }
 
     #[test]
