@@ -19,8 +19,8 @@ impl Volume {
     }
 }
 
-/// Mounted volumes, except the system disk. Only lists them: nothing on
-/// them is opened.
+/// Mounted volumes, except the system disk and disk images (an app's .dmg).
+/// Only lists them: nothing on them is opened.
 pub fn mounted() -> Vec<PathBuf> {
     let mut paths = candidates();
     paths.sort();
@@ -125,8 +125,41 @@ fn display_name(path: &std::path::Path) -> String {
         .unwrap_or_else(|| path.display().to_string())
 }
 
+/// Without the disk images. macOS is asked only when the list of volumes
+/// changes: this runs every two seconds.
 #[cfg(target_os = "macos")]
 fn candidates() -> Vec<PathBuf> {
+    static LAST: std::sync::Mutex<Option<(Vec<PathBuf>, Vec<PathBuf>)>> = std::sync::Mutex::new(None);
+    let all = volumes_folder();
+    if all.is_empty() {
+        return all;
+    }
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, drives)) = last.as_ref().filter(|(seen, _)| *seen == all) {
+        return drives.clone();
+    }
+    // No answer: show everything rather than hide a card, and ask again next time.
+    let info = std::process::Command::new("/usr/bin/hdiutil").args(["info", "-plist"]).output();
+    let Some(info) = info.ok().filter(|o| o.status.success()) else { return all };
+    let images = image_mounts(&String::from_utf8_lossy(&info.stdout));
+    let drives: Vec<PathBuf> = all.iter().filter(|p| !images.contains(p)).cloned().collect();
+    *last = Some((all, drives.clone()));
+    drives
+}
+
+/// Where the attached disk images are mounted, from `hdiutil info -plist`.
+#[cfg(any(target_os = "macos", test))]
+fn image_mounts(plist: &str) -> Vec<PathBuf> {
+    plist
+        .split("<key>mount-point</key>")
+        .skip(1)
+        .filter_map(|s| s.trim_start().strip_prefix("<string>")?.split_once("</string>"))
+        .map(|(p, _)| PathBuf::from(p.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")))
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
+fn volumes_folder() -> Vec<PathBuf> {
     std::fs::read_dir("/Volumes")
         .map(|d| {
             d.flatten()
@@ -165,6 +198,15 @@ fn candidates() -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disk_images_are_told_by_their_mount_point() {
+        let plist = "<dict><key>system-entities</key><array><dict><key>dev-entry</key><string>/dev/disk4</string></dict>\
+            <dict><key>mount-point</key>\n\t<string>/Volumes/OpenFOAM-v2506</string></dict>\
+            <dict><key>mount-point</key><string>/Volumes/R&amp;D</string></dict></array></dict>";
+        assert_eq!(image_mounts(plist), [PathBuf::from("/Volumes/OpenFOAM-v2506"), PathBuf::from("/Volumes/R&D")]);
+        assert!(image_mounts("<plist><dict><key>images</key><array/></dict></plist>").is_empty());
+    }
 
     #[test]
     fn app_installers_are_not_sources() {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { run, type Folder, type Rule } from '../lib/engine';
-  import { session, apply, clear, assign, loadStructure, openDerush, closeDerush } from '../lib/session.svelte';
+  import { session, apply, clear, dropInto, loadStructure, openDerush, closeDerush } from '../lib/session.svelte';
   import { t, i18n, type Key } from '../lib/i18n.svelte';
   import { open as openFile, save as saveFile } from '@tauri-apps/plugin-dialog';
   import Dropdown from './Dropdown.svelte';
@@ -183,7 +183,7 @@
     e.stopPropagation();
     if (dragging !== null) return void moveTo(f.id);
     dropOn = null;
-    if (f.rule.type === 'manual' && session.selected.size) assign(session.selected, f.name);
+    if (f.rule.type === 'manual') dropInto(f.name);
   }
 </script>
 

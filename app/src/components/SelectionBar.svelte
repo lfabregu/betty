@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { session, include, assign, addMoment, anchor } from '../lib/session.svelte';
+  import { session, include, assign, addMoment, anchor, untick } from '../lib/session.svelte';
   import { t } from '../lib/i18n.svelte';
   import Dropdown from './Dropdown.svelte';
 
@@ -12,13 +12,20 @@
   let newName = $state('');
 
   async function move() {
-    if (target && target !== '__new') await assign(session.selected, target);
+    if (target && target !== '__new') await done((keys) => assign(keys, target));
+  }
+
+  // The ticked files are dealt with: untick them, ready for the next ones.
+  async function done(action: (keys: string[]) => Promise<void>) {
+    const keys = [...session.selected];
+    await action(keys);
+    untick(keys);
   }
 
   async function create(e: SubmitEvent) {
     e.preventDefault();
     if (!newName.trim()) return;
-    await addMoment(newName.trim(), session.selected);
+    await done((keys) => addMoment(newName.trim(), keys));
     target = newName.trim();
     newName = '';
     naming = false;
@@ -28,6 +35,7 @@
 {#if session.selected.size}
   <div class="bar">
     <span class="strong">{t('sel.count', { n: session.selected.size })}</span>
+    <button class="clear" onclick={() => (session.selected = new Set())}>{t('sel.none')}</button>
     {#if extra}<span class="muted">{extra}</span>{/if}
     <span class="spacer"></span>
     {#if session.model.addTo && sel.length === 1 && session.model.moments.length}
@@ -46,7 +54,7 @@
         </div>
       </div>
     {/if}
-    <button class="btn" onclick={() => include(session.selected, allExcluded)}>
+    <button class="btn" onclick={() => done((keys) => include(keys, allExcluded))}>
       {allExcluded ? t('sel.include') : t('sel.exclude')}
     </button>
     {#if naming}
@@ -88,6 +96,8 @@
     background: var(--raised); border-top: 1px solid var(--line);
   }
   .strong { color: var(--text-strong); font-weight: 600; }
+  .clear { padding: 0; border: none; background: none; color: var(--accent-text); font-size: var(--size-small); }
+  .clear:hover { text-decoration: underline; }
   .spacer { flex: 1; }
   .move { display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: var(--size-small); }
   .pick { min-width: 160px; }

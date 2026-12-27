@@ -2,6 +2,7 @@
 // the shell streams back. The copy itself runs in the engine.
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import type { Plan } from './engine';
 
 // Copy events go to the window that started the copy only.
 const listen = getCurrentWebviewWindow().listen.bind(getCurrentWebviewWindow());
@@ -20,6 +21,8 @@ export const copy = $state({
   running: false,
   progress: null as Progress | null,
   report: null as Report | null,
+  /** The plan this copy started with: its progress and report are about it. */
+  plan: null as Plan | null,
   error: '' as string,
   startedAt: 0,
 });
@@ -34,7 +37,15 @@ listen<string>('copy-error', (e) => {
   copy.running = false;
 });
 
-export async function startCopy(args: { project: string; dests: string[]; replace?: boolean }) {
+/** The last copy's result no longer matches what is on screen. */
+export function forgetCopy() {
+  if (copy.running) return;
+  copy.report = copy.progress = copy.plan = null;
+  copy.error = '';
+}
+
+export async function startCopy(args: { project: string; dests: string[]; only?: string[] | null; replace?: boolean }, plan: Plan | null) {
+  copy.plan = plan;
   copy.report = null;
   copy.error = '';
   copy.progress = null;

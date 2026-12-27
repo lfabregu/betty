@@ -6,13 +6,16 @@
   import { bytes, duration } from '../lib/format';
   import ReplaceLast from './ReplaceLast.svelte';
 
-  let { canCopy, onstart }: { canCopy: boolean; onstart: (replace?: boolean) => void } = $props();
+  let { canCopy, label, canAll, onstart, onall }: {
+    canCopy: boolean; label: string; canAll: boolean; onstart: (replace?: boolean) => void; onall: () => void;
+  } = $props();
 
-  const plan = $derived(session.plan);
+  // While copying and for its report: the plan that copy started with.
+  const plan = $derived(copy.plan ?? session.plan);
   const p = $derived(copy.progress);
   const r = $derived(copy.report);
   // Each copy has its own folder, stamped at the time of the copy.
-  const folder = $derived(session.plan?.folder || '');
+  const folder = $derived(plan?.folder || '');
   const started = $derived(copy.running || !!r);
   const pct = $derived(r && !r.cancelled ? 100 : p && p.workTotal ? (p.workDone / p.workTotal) * 100 : 0);
   const stats = $derived.by(() => {
@@ -63,6 +66,7 @@
             {:else}{t('summary.files', { n: plan.count, size: bytes(plan.bytes) })}{/if}
           </span>
         {/if}
+        {#if plan?.left}<span class="left">{t('summary.left', { n: plan.left })}</span>{/if}
         <span class="spacer"></span>
         {#if stats}<span class="muted">{bytes(stats.speed)}/s · {t('copy.eta', { t: duration(stats.eta) })}</span>{/if}
         {#if r}<span class="muted">{duration(r.seconds)}</span>{/if}
@@ -112,7 +116,7 @@
     <div class="kv"><span>{t('copy.kv.errors')}</span><span class:bad={!!r?.failed.length}>{r?.failed.length ?? 0}</span></div>
     <div class="kv"><span>{t('copy.kv.skipped')}</span><span>{r?.skipped ?? 0}</span></div>
     <div class="kv"><span>{t('copy.kv.renamed')}</span><span>{r?.renamed ?? 0}</span></div>
-    <div class="kv"><span>{t('copy.kv.excluded')}</span><span>{plan?.excluded ?? 0}</span></div>
+    <div class="kv"><span>{t('copy.kv.left')}</span><span>{plan?.left ?? 0}</span></div>
     <div class="kv"><span>{t('copy.kv.check')}</span><span>xxHash64</span></div>
     <div class="sep"></div>
     {#if r?.reports.length}
@@ -129,10 +133,11 @@
     {:else}
       {#if r && (r.cancelled || r.failed.length)}<span class="muted small">{t('copy.resumeHint')}</span>{/if}
       <button class="btn-primary" disabled={!canCopy} onclick={() => onstart()}>
-        {plan?.resume ? t('copy.resume') : r ? t('copy.again') : t('action.startCopy')}
+        {session.plan?.resume ? t('copy.resume') : r ? t('copy.again') : label}
       </button>
-      {#if plan?.last && !plan.last.added && !session.model.addTo}
-        <ReplaceLast folder={plan.last.folder} disabled={!canCopy} onreplace={() => onstart(true)} />
+      {#if canAll}<button class="btn all" onclick={onall}>{t('action.copyAll')}</button>{/if}
+      {#if session.plan?.last && !session.plan.last.added && !session.model.addTo}
+        <ReplaceLast folder={session.plan.last.folder} disabled={!canCopy} onreplace={() => onstart(true)} />
       {/if}
     {/if}
     {#if copy.error}<span class="bad small">{copy.error}</span>{/if}
@@ -179,6 +184,8 @@
   .strong { color: var(--text-strong); font-weight: 600; }
   .small { font-size: var(--size-small); }
   .fail { display: flex; flex-direction: column; font-size: 11px; }
+  .left { color: #e0a050; font-size: var(--size-small); }
   .right .btn { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .right .all { text-align: center; }
   .btn-primary { width: 100%; }
 </style>

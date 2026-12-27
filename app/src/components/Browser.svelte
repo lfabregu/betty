@@ -1,10 +1,11 @@
 <script lang="ts">
   import Tile from './Tile.svelte';
   import SelectionBar from './SelectionBar.svelte';
-  import { session, select, tiles, clearOnEmpty, include } from '../lib/session.svelte';
+  import Check from './Check.svelte';
+  import { session, select, tiles, clearOnEmpty, toggle, ticked, startDrag } from '../lib/session.svelte';
   import { t } from '../lib/i18n.svelte';
-  import { bytes } from '../lib/format';
-  import { dateTime } from '../lib/time';
+  import { bytes, range } from '../lib/format';
+  import { clock, dateTime, day, shootingDay } from '../lib/time';
 
   type Filter = 'all' | 'photo' | 'video' | 'audio';
   let filter = $state<Filter>('all');
@@ -17,9 +18,18 @@
   const all = $derived(tiles(session.files));
   const shown = $derived(filter === 'all' ? all : all.filter((f) => f.kind === filter));
 
-  // The card's own folders (MixPre bins, DCIM/100_PANA…): one section each,
-  // in folder order, when there is more than one.
+  // Sections: one per shooting day, or one per folder of the card (MixPre
+  // bins, DCIM/100_PANA…). A card with several days opens by day; a sound
+  // recorder keeps its bins.
   const parent = (k: string) => (k.includes('/') ? k.slice(0, k.lastIndexOf('/')) : '');
+  const days = $derived(new Set(all.map((f) => (f.modified === null ? null : shootingDay(f.modified)))).size);
+  const folders = $derived(new Set(all.map((f) => parent(f.key))).size);
+  let chosen = $state<'day' | 'folder' | null>(null);
+  $effect(() => {
+    void session.scan;
+    chosen = null; // another card, another start
+  });
+  const by = $derived(chosen ?? (days > 1 && session.scan?.card !== 'audio' ? 'day' : 'folder'));
   type Sort = 'name' | 'camera' | 'time' | 'size';
   let sort = $state<{ by: Sort; up: boolean }>({ by: 'name', up: true });
   const cmp: Record<Sort, (a: (typeof shown)[number], b: (typeof shown)[number]) => number> = {
@@ -32,44 +42,43 @@
     sort = { by, up: sort.by === by ? !sort.up : true };
   }
   const groups = $derived.by(() => {
-    const m = new Map<string, typeof shown>();
+    const m = new Map<string | number, typeof shown>();
     const c = cmp[sort.by];
     const sorted = [...shown].sort((a, b) => (sort.up ? c(a, b) : c(b, a)) || cmp.name(a, b));
     for (const f of sorted) {
-      const p = parent(f.key);
+      const p = by === 'folder' ? parent(f.key) : f.modified === null ? '' : shootingDay(f.modified);
       let g = m.get(p);
       if (!g) m.set(p, (g = []));
       g.push(f);
     }
-    return [...m].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([folder, files]) => ({ folder, files }));
+    return [...m]
+      .sort(([a], [b]) => (typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true })))
+      .map(([id, files]) => ({ id, name: title(id), files, keys: files.map((f) => f.key), info: info(files) }));
   });
-  let closed = $state(new Set<string>());
-  const order = $derived(groups.flatMap((g) => (closed.has(g.folder) ? [] : g.files.map((f) => f.key))));
+  const title = (id: string | number) => (typeof id === 'number' ? day(id) : by === 'folder' ? id || '/' : t('browser.noDate'));
+  /** "14:02 – 18:30 · 84 items · 12.4 GB" */
+  function info(files: typeof shown) {
+    const r = by === 'day' ? range(files.flatMap((f) => (f.modified === null ? [] : [f.modified]))) : null;
+    const size = files.reduce((n, f) => n + f.size, 0);
+    return [r && `${clock(r[0])} – ${clock(r[1])}`, t('summary.items', { n: files.length }), bytes(size)].filter(Boolean).join(' · ');
+  }
+  let closed = $state(new Set<string | number>());
+  const order = $derived(groups.flatMap((g) => (closed.has(g.id) ? [] : g.keys)));
 
-  function toggleFolder(folder: string) {
+  function fold(folder: string | number) {
     const c = new Set(closed);
     if (c.has(folder)) c.delete(folder);
     else c.add(folder);
     closed = c;
   }
-  /** Click on a folder's name: select everything in it (⌘/⇧ adds). */
-  function pickFolder(e: MouseEvent, files: typeof shown) {
-    const keys = files.map((f) => f.key);
-    session.selected = e.metaKey || e.ctrlKey || e.shiftKey ? new Set([...session.selected, ...keys]) : new Set(keys);
-    session.focus = keys[0] ?? session.focus;
-  }
-  function dragstart(e: DragEvent, key: string) {
-    if (!session.selected.has(key)) session.selected = new Set([key]);
-    e.dataTransfer?.setData('text/plain', 'betty-files');
-    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
-  }
+  const everything = $derived(shown.map((f) => f.key));
   const count = (k: Filter) => (k === 'all' ? all.length : all.filter((f) => f.kind === k).length);
 
   function onkeydown(e: KeyboardEvent) {
     if ((e.target as HTMLElement).closest('input, select, textarea')) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
       e.preventDefault();
-      session.selected = new Set(order);
+      session.selected = new Set(everything);
     } else if (e.key === 'Escape') {
       session.selected = new Set();
     } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
@@ -84,6 +93,7 @@
 
 <section class="browser">
   <div class="head">
+    <Check {...ticked(everything)} label={t('sel.all')} ontoggle={() => toggle(everything)} />
     <div class="chips">
       {#each ['all', 'photo', 'video', 'audio'] as const as k}
         {#if k === 'all' || count(k)}
@@ -94,7 +104,13 @@
       {/each}
     </div>
     <span class="spacer"></span>
-    <span class="muted hint">{t('browser.hint')}</span>
+    {#if days > 1 || folders > 1}
+      <div class="views text">
+        {#each ['day', 'folder'] as const as k}
+          <button class:on={by === k} onclick={() => (chosen = k)}>{t(`browser.${k}`)}</button>
+        {/each}
+      </div>
+    {/if}
     {#if view === 'grid'}<input type="range" min="96" max="320" bind:value={size} aria-label={t('browser.size')} />{/if}
     <div class="views">
       <button class:on={view === 'grid'} onclick={() => (view = 'grid')} title={t('browser.grid')} aria-label={t('browser.grid')}>
@@ -119,20 +135,18 @@
         {/each}
       </div>
     {/if}
-    {#each groups as g (g.folder)}
+    {#each groups as g (g.id)}
       {#if groups.length > 1}
         <div class="folder">
-          <button class="caret" class:shut={closed.has(g.folder)} onclick={() => toggleFolder(g.folder)} aria-label={g.folder}>
+          <button class="caret" class:shut={closed.has(g.id)} onclick={() => fold(g.id)} aria-label={g.name}>
             <svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
           </button>
-          <button class="fname" onclick={(e) => pickFolder(e, g.files)} title={t('browser.pickFolder')}>
-            <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M1.5 3.5h4l1.2 1.3h5.8v6.7h-11z"/></svg>
-            {g.folder || '/'}
-          </button>
-          <span class="n">{g.files.length}</span>
+          <Check {...ticked(g.keys)} label={t('sel.group', { name: g.name })} ontoggle={() => toggle(g.keys)} />
+          <button class="fname" onclick={() => toggle(g.keys)}>{g.name}</button>
+          <span class="n">{g.info}</span>
         </div>
       {/if}
-      {#if !closed.has(g.folder)}
+      {#if !closed.has(g.id)}
         {#if view === 'grid'}
           <div class="grid" style:--tile="{size}px">
             {#each g.files as tile (tile.key)}
@@ -145,24 +159,15 @@
               <div
                 class="row tile"
                 class:selected={session.selected.has(f.key)}
+                class:focus={session.focus === f.key}
                 class:excluded={f.excluded}
                 role="button"
                 tabindex="-1"
                 draggable="true"
-                ondragstart={(e) => dragstart(e, f.key)}
+                ondragstart={(e) => startDrag(e, f.key)}
                 onclick={(e) => select(f.key, e, order)}
               >
-                <button
-                  class="check"
-                  class:on={!f.excluded}
-                  aria-label={f.excluded ? t('sel.include') : t('sel.exclude')}
-                  onclick={(e) => {
-                    e.stopPropagation();
-                    include([f.key], f.excluded);
-                  }}
-                >
-                  {#if !f.excluded}<svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 5.2l2 2 4-4.4"/></svg>{/if}
-                </button>
+                <Check on={session.selected.has(f.key)} label={t('sel.tick')} ontoggle={() => toggle([f.key])} />
                 <span class="name">{f.name}</span>
                 <span class="badge">{f.badge}</span>
                 <span class="cell">{f.camera ?? '—'}</span>
@@ -190,7 +195,6 @@
   .chips button span { opacity: 0.7; margin-left: 2px; }
   .chips button.active { background: var(--raised-2); color: var(--text-strong); }
   .spacer { flex: 1; }
-  .hint { white-space: nowrap; }
   input[type='range'] { width: 110px; }
   .body { flex: 1; overflow: auto; padding: 6px 14px 14px; }
   .grid {
@@ -199,15 +203,16 @@
   }
   .views { display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: var(--raised); }
   .views button { width: 26px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--text-muted); display: grid; place-items: center; }
+  .views.text button { width: auto; padding: 0 9px; font-size: var(--size-small); }
   .views button.on { background: var(--raised-2); color: var(--text-strong); }
   .folder {
-    position: sticky; top: var(--stick, -6px); z-index: 1; display: flex; align-items: center; gap: 4px;
+    position: sticky; top: var(--stick, -6px); z-index: 1; display: flex; align-items: center; gap: 8px;
     margin: 0 -14px; padding: 8px 14px 6px; background: var(--panel); font-size: var(--size-small);
   }
   .folder + .folder, .grid + .folder, .list + .folder { border-top: 1px solid var(--line); }
   .caret { width: 18px; height: 18px; padding: 0; border: 0; background: none; color: var(--text-muted); display: grid; place-items: center; transition: transform 0.12s; }
   .caret.shut { transform: rotate(-90deg); }
-  .fname { display: flex; align-items: center; gap: 6px; padding: 2px 6px; border: 0; border-radius: 5px; background: none; font-weight: 600; color: var(--text-strong); }
+  .fname { padding: 2px 4px; border: 0; border-radius: 5px; background: none; font-weight: 600; color: var(--text-strong); }
   .fname:hover { background: var(--raised-2); }
   .n { color: var(--text-muted); }
   .list { display: flex; flex-direction: column; padding: 4px 0 10px; }
@@ -217,6 +222,7 @@
   }
   .row:nth-child(even) { background: rgba(255, 255, 255, 0.02); }
   .row:hover { background: rgba(255, 255, 255, 0.05); }
+  .row.focus { box-shadow: inset 0 0 0 1px #6a6a6a; }
   .row.selected { background: rgba(74, 140, 255, 0.22); }
   .row.excluded .name { text-decoration: line-through; color: var(--text-muted); }
   .row .name { color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -233,9 +239,4 @@
   .cols button.num { justify-content: flex-end; }
   .cols button.active { color: var(--text-strong); }
   .arrow { font-size: 7px; }
-  .row .check {
-    width: 16px; height: 16px; padding: 0; display: grid; place-items: center; border-radius: 4px;
-    border: 1.5px solid rgba(255, 255, 255, 0.45); background: none; color: #fff;
-  }
-  .row .check.on { background: var(--accent); border-color: var(--accent); }
 </style>
